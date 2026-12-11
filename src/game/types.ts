@@ -26,8 +26,11 @@ export type MovementType =
   | 'tread'      // Tanks, heavy vehicles
   | 'tire'       // Wheeled vehicles
   | 'fly'        // Aircraft (high altitude, can hover, fuel consumption)
-  | 'hover'      // Jump packs, jetbikes, repulsorlift
-  | 'mech'       // Walkers (slow, steady, terrain ignore)
+  | 'hover'      // Hovercraft, skimmers, repulsorlift: sustained hover, can sit over deep water
+  | 'jump'       // Jump packs: short bursts over obstacles, must land on solid ground/shallows
+  | 'mech'       // Walkers (slow, steady, wade shallows and rivers)
+  | 'titanic'    // Titanic walkers (Knights etc.): wade lakes, not abyssal depths
+  | 'amphibious' // Amphibious vehicles: drive on land and through water, not abyssal depths
   | 'naval'      // Sea units (future)
   | 'mount';     // Mounted cavalry (future)
 
@@ -58,7 +61,9 @@ export type ArmorClass =
 // - vehicle: Blocked by vehicles/monsters, cannot enter ruins
 // - monster: Blocked by vehicles/monsters, cannot enter ruins
 // - aircraft: Pass over all except enemy aircraft
-export type UnitCategory = 'infantry' | 'mounted' | 'vehicle' | 'monster' | 'aircraft';
+// - titanic: 2x2 walkers (Knights). Step over any unit; infantry, mounted,
+//   jump/hover and aircraft can pass through them; vehicles/monsters cannot.
+export type UnitCategory = 'infantry' | 'mounted' | 'vehicle' | 'monster' | 'aircraft' | 'titanic';
 
 // Combat model determines how damage affects unit effectiveness
 // - 'linear': Effectiveness scales with HP fraction (infantry squads)
@@ -88,6 +93,7 @@ export interface Weapon {
   max_range: number;                    // Maximum attack range
   fire_after_move: boolean;             // Can shoot after moving (artillery cannot)
   range_penalty_multiplier: number;     // Damage multiplier beyond range 1
+  sweep?: boolean;                      // Melee sweep: an active attack also hits every other enemy ground unit at range 1 (no retaliation from them)
   // Lookup table: damage vs each armor class
   // -1 or undefined = cannot target this armor class
   damage_vs_armor: Partial<Record<ArmorClass, number>>;
@@ -135,6 +141,17 @@ export interface UnitDefinition {
   };
   
   sprite: string;  // Sprite key for rendering
+
+  // Size on the grid: 1 = one tile (default), 2 = a 2x2 titanic unit.
+  // A unit's position is always its top-left tile.
+  footprint?: number;
+  // Titanic units: % of max HP dealt to each enemy ground unit they step over
+  trample_damage_pct?: number;
+  // Titanic units: flat HP dealt to each building they step onto, once per move
+  // (any owner, including their own)
+  crush_damage?: number;
+  // Short label drawn on the unit token (defaults to the name's first letter)
+  label?: string;
 }
 
 // Runtime unit instance - created from UnitDefinition
@@ -185,7 +202,11 @@ export interface TerrainType {
   // e.g., forest: { infantry: 1, tread: 2 }
   movement_cost: Partial<Record<MovementType, number>>;
   
-  blocks_movement: boolean;  // Always impassable (water, mountains)
+  blocks_movement: boolean;  // Impassable to every movement type, overriding movement_cost (e.g. "impassable"). Leave false to use per-type costs.
+
+  // Movement types that may cross this terrain but not end a move on it
+  // (e.g. jump packs over deep water). They still need a movement_cost entry.
+  pass_only?: MovementType[];
 }
 
 // Wargroove-style building (HQ, factory, city) - separate entity with HP
@@ -198,6 +219,13 @@ export interface Building {
   owner: PlayerId | null;  // null = neutral
   maxHp: number;
   hp: number;
+  producedThisTurn: boolean; // Factories can produce one unit per turn
+  // Out of action ("conducting repairs") for the owner's current turn:
+  // no income, no production. Caused by a titanic unit on or through it.
+  busy: boolean;
+  // A titanic unit went through it outside the owner's turn: out of action
+  // on the owner's next turn
+  disrupted: boolean;
 }
 
 // ============================================================================
@@ -223,6 +251,7 @@ export interface Tile {
 export interface MapData {
   id: string;
   name: string;
+  description?: string; // Optional blurb shown on the map selection screen
   width: number;
   height: number;
   fogOfWar?: boolean; // Optional flag to enable Fog of War for this map
@@ -241,6 +270,10 @@ export interface MapData {
   buildings: Array<{
     buildingType: BuildingType;
     position: Position;
+    // Optional starting owner. Omit to use the default rules
+    // (HQs go to the nearest player's units, everything else is neutral).
+    // Use null to force a building neutral.
+    owner?: PlayerId | null;
   }>;
 }
 
@@ -274,6 +307,13 @@ export type GamePhase =
   | 'ACTION_PREVIEW_BUILD'                   // Showing unit production menu
   | 'ACTION_CONFIRM_BUILD'                   // Confirming unit purchase
   | 'BUILDING_ACTION_RESOLVE';               // Creating purchased unit
+
+// One entry in a factory's production menu
+export interface BuildOption {
+  definition: UnitDefinition;
+  canBuild: boolean;
+  reason: string | null; // Why it can't be built, for the UI
+}
 
 // Complete game state
 export interface GameState {
@@ -315,6 +355,13 @@ export interface GameState {
   attackPreview: {
     targets: Array<{ unitId: string; position: Position }>;
   } | null;
+
+  // Unit production: chosen unit and the tiles it can be placed on
+  buildPreview: {
+    buildingId: string;
+    definitionId: string;
+    spawnTiles: Position[];
+  } | null;
   
   // Win condition
   winner: PlayerId | null;
@@ -337,6 +384,8 @@ export interface CombatResult {
   defenderDestroyed: boolean;
   retaliationDamage?: number;
   attackerDestroyed?: boolean;
+  // Extra enemies hit by a sweep weapon
+  sweepHits?: Array<{ unitId: string; damage: number; destroyed: boolean }>;
 }
 
 // Preview of combat without applying damage (for UI display)

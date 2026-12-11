@@ -74,7 +74,7 @@
     "armor": "heavy_infantry",
     "movement": {
       "points": 4,
-      "type": "hover"
+      "type": "jump"
     },
     "vision": 2,
     "supply": 60,
@@ -330,10 +330,10 @@
       "damage_multiplier": 0.5,
       "movement_modifier": -2
     },
-    "armor": "medium_vehicle",
+    "armor": "aircraft",
     "movement": {
       "points": 5,
-      "type": "air"
+      "type": "fly"
     },
     "vision": 3,
     "supply": 60,
@@ -379,5 +379,151 @@
       }
     },
     "sprite": "stormtalon_gunship"
+  },
+  {
+    "id": "knight_questoris",
+    "name": "Knight Questoris",
+    "cost": 16000,
+    "faction": "space_marines",
+    "category": "titanic",
+    "roster": {
+      "model_count": 1,
+      "hp_per_model": 200
+    },
+    "combat_model": "stepped",
+    "damaged_threshold": 40,
+    "damaged_effects": {
+      "damage_multiplier": 0.5,
+      "movement_modifier": -1
+    },
+    "armor": "heavy_vehicle",
+    "movement": {
+      "points": 4,
+      "type": "titanic"
+    },
+    "vision": 3,
+    "supply": 60,
+    "ammo": 6,
+    "can_capture": false,
+    "transport_tags_allowed": [],
+    "weapons": {
+      "auxiliary": {
+        "name": "Titanic Feet",
+        "uses_ammo": false,
+        "min_range": 1,
+        "max_range": 1,
+        "fire_after_move": true,
+        "range_penalty_multiplier": 1.0,
+        "sweep": true,
+        "damage_vs_armor": {
+          "light_infantry": 35,
+          "heavy_infantry": 25,
+          "super_heavy_infantry": 15,
+          "mounted": 25,
+          "light_vehicle": 15,
+          "medium_vehicle": 10,
+          "heavy_vehicle": 5,
+          "fortification": 5,
+          "aircraft": -1
+        }
+      },
+      "special": {
+        "name": "Rapid-fire Battle Cannon",
+        "uses_ammo": true,
+        "min_range": 2,
+        "max_range": 4,
+        "fire_after_move": true,
+        "range_penalty_multiplier": 1.0,
+        "damage_vs_armor": {
+          "light_infantry": 70,
+          "heavy_infantry": 60,
+          "super_heavy_infantry": 50,
+          "mounted": 60,
+          "light_vehicle": 75,
+          "medium_vehicle": 65,
+          "heavy_vehicle": 55,
+          "fortification": 30,
+          "aircraft": -1
+        }
+      }
+    },
+    "sprite": "knight_questoris",
+    "footprint": 2,
+    "trample_damage_pct": 10,
+    "crush_damage": 2,
+    "label": "KQ"
+  },
+  {
+    "id": "knight_gallant",
+    "name": "Knight Gallant",
+    "cost": 15000,
+    "faction": "space_marines",
+    "category": "titanic",
+    "roster": {
+      "model_count": 1,
+      "hp_per_model": 200
+    },
+    "combat_model": "stepped",
+    "damaged_threshold": 40,
+    "damaged_effects": {
+      "damage_multiplier": 0.5,
+      "movement_modifier": -1
+    },
+    "armor": "heavy_vehicle",
+    "movement": {
+      "points": 5,
+      "type": "titanic"
+    },
+    "vision": 3,
+    "supply": 60,
+    "ammo": 0,
+    "can_capture": false,
+    "transport_tags_allowed": [],
+    "weapons": {
+      "auxiliary": {
+        "name": "Ironstorm Missile Pod",
+        "uses_ammo": false,
+        "min_range": 1,
+        "max_range": 3,
+        "fire_after_move": true,
+        "range_penalty_multiplier": 0.8,
+        "damage_vs_armor": {
+          "light_infantry": 30,
+          "heavy_infantry": 20,
+          "super_heavy_infantry": 10,
+          "mounted": 20,
+          "light_vehicle": 20,
+          "medium_vehicle": 15,
+          "heavy_vehicle": 10,
+          "fortification": 5,
+          "aircraft": 25
+        }
+      },
+      "special": {
+        "name": "Reaper Chainsword",
+        "uses_ammo": false,
+        "min_range": 1,
+        "max_range": 1,
+        "fire_after_move": true,
+        "range_penalty_multiplier": 1.0,
+        "sweep": true,
+        "damage_vs_armor": {
+          "light_infantry": 90,
+          "heavy_infantry": 80,
+          "super_heavy_infantry": 65,
+          "mounted": 80,
+          "light_vehicle": 85,
+          "medium_vehicle": 75,
+          "heavy_vehicle": 65,
+          "fortification": 40,
+          "aircraft": -1
+        }
+      }
+    },
+    "sprite": "knight_gallant",
+    "footprint": 2,
+    "trample_damage_pct": 10,
+    "crush_damage": 2,
+    "label": "KG"
   }
 ]

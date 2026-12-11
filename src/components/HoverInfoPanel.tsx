@@ -1,12 +1,15 @@
 import { Position, Unit, GameState } from '../game/types';
 import { unitRegistry, terrainRegistry } from '../game/registry';
+import { getUnitSize } from '../game/footprint';
 import './HoverInfoPanel.css';
 
 const TERRAIN_NAMES: Record<string, string> = {
   plains: 'Plains',
   forest: 'Forest',
   road: 'Road',
-  water: 'Water',
+  shallows: 'Shallows',
+  lake: 'Lake',
+  abyssal: 'Abyssal Depths',
   mountain: 'Mountain',
   river: 'River',
   bridge: 'Bridge',
@@ -37,10 +40,10 @@ export function HoverInfoPanel({ state, hoveredTile }: HoverInfoPanelProps) {
   const defense = terrain?.defense || 0;
 
   // Check for building in state.buildings (Wargroove-style)
-  let building: { buildingType: string; owner: number | null; hp: number; maxHp: number } | null = null;
+  let building: { buildingType: string; owner: number | null; hp: number; maxHp: number; outOfAction: boolean } | null = null;
   for (const b of state.buildings.values()) {
     if (b.position.x === hoveredTile.x && b.position.y === hoveredTile.y) {
-      building = { buildingType: b.buildingType, owner: b.owner, hp: b.hp, maxHp: b.maxHp };
+      building = { buildingType: b.buildingType, owner: b.owner, hp: b.hp, maxHp: b.maxHp, outOfAction: b.busy || b.disrupted };
       break;
     }
   }
@@ -89,7 +92,8 @@ export function HoverInfoPanel({ state, hoveredTile }: HoverInfoPanelProps) {
           </div>
         </div>
       )}
-      {building && !unit && (
+      {/* Also show the building under a Knight standing on it */}
+      {building && (!unit || getUnitSize(unit) > 1) && (
         <div className="hover-info-section">
           <div className="hover-info-row">
             <span className="hover-info-label">Building:</span>
@@ -105,6 +109,12 @@ export function HoverInfoPanel({ state, hoveredTile }: HoverInfoPanelProps) {
               {building.owner === null ? 'Neutral' : `Player ${building.owner}`}
             </span>
           </div>
+          {building.outOfAction && (
+            <div className="hover-info-row">
+              <span className="hover-info-label">Status:</span>
+              <span className="hover-info-value">Out of action (no income/production)</span>
+            </div>
+          )}
         </div>
       )}
 
