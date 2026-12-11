@@ -14,12 +14,15 @@ import {
   Tile,
   MapData,
   PlayerId,
+  UnitDefinition,
+  BuildOption,
   CombatResult,
   CombatPreview,
 } from './types';
 import { eventBus } from './events';
 import { unitRegistry, initializeArmorClasses } from './registry';
-import { getReachableTiles, getAdjacentBlockedTiles, findPath, getMovementCostTo, getAdjacentTiles } from './movement';
+import { getReachableTiles, getAdjacentBlockedTiles, findPath, getMovementCostTo, getAdjacentTiles, canEndMoveOn, isAerialMoveType, canFootprintLand, getFootprintStepCost } from './movement';
+import { getUnitSize, getFootprintTiles, placeUnitOnMap, clearUnitFromMap, isUnitAdjacentToBuilding, unitDistance, buildingAtTile, titanOnBuilding } from './footprint';
 import { calculateDamage, canRetaliate, getBestRetaliationWeapon, getBestWeaponForTarget, getAllValidTargetsInRange } from './combat';
 import { updateVision, isUnitVisible } from './vision';
 
@@ -32,6 +35,43 @@ let instanceIdCounter = 0;
 function generateInstanceId(): string {
   return `unit_${++instanceIdCounter}_${Date.now()}`;
 }
+
+/** Create a fresh unit instance (full HP, supply and ammo) from its definition */
+function createUnit(definition: UnitDefinition, owner: PlayerId, position: Position): Unit {
+  // Total HP = models × HP per model (e.g., 5 × 20 = 100)
+  const maxHp = definition.roster.model_count * definition.roster.hp_per_model;
+  return {
+    instanceId: generateInstanceId(),
+    definitionId: definition.id,
+    owner,
+    position: { ...position },
+    currentHp: maxHp,
+    maxHp,
+    hasMoved: false,
+    hasActed: false,
+    supply: definition.supply,
+    ammo: definition.ammo,
+    captureProgress: 0,
+    capturingBuildingId: null,
+  };
+}
+
+/** Building types that can produce units */
+const PRODUCTION_BUILDINGS: BuildingType[] = ['factory'];
+
+/** Building max HP. HQs get double a city's HP so titanic units can't flatten them as easily. */
+const BUILDING_HP: Record<BuildingType, number> = {
+  hq: 20,
+  factory: 15,
+  city: 10,
+};
+
+/** Income per owned building at the start of its owner's turn (Wargroove-style) */
+const BUILDING_INCOME: Record<BuildingType, number> = {
+  hq: 1000,
+  factory: 500,
+  city: 250,
+};
 
 // ============================================================================
 // STATE INITIALIZATION
@@ -63,13 +103,7 @@ export function createInitialState(mapData: MapData): GameState {
   const buildings = new Map<string, Building>();
 
   // Create Wargroove-style buildings from map data
-  // Buildings are separate entities with HP, not embedded in terrain
-  
-  const BUILDING_HP: Record<BuildingType, number> = {
-    hq: 20,
-    factory: 15,
-    city: 10,
-  };
+  // Buildings are separate entities with HP, not embedded in terrain (see BUILDING_HP)
 
   // First pass: determine which player each HQ belongs to based on proximity to starting units
   const hqOwnership = new Map<string, PlayerId | null>();
@@ -101,9 +135,15 @@ export function createInitialState(mapData: MapData): GameState {
       id: buildingId,
       buildingType: buildingData.buildingType,
       position: buildingData.position,
-      owner: hqOwnership.get(buildingId) || null,
+      // Explicit owner in map data wins; otherwise fall back to HQ proximity rule
+      owner: buildingData.owner !== undefined
+        ? buildingData.owner
+        : hqOwnership.get(buildingId) || null,
       maxHp,
       hp: maxHp,
+      producedThisTurn: false,
+      busy: false,
+      disrupted: false,
     };
 
     buildings.set(buildingId, building);
@@ -122,33 +162,17 @@ export function createInitialState(mapData: MapData): GameState {
     const definition = unitRegistry.get(unitData.definitionId);
     if (!definition) continue; // Skip if unit definition not found
 
-    const instanceId = generateInstanceId();
-    // Total HP = models × HP per model (e.g., 5 × 20 = 100)
-    const maxHp = definition.roster.model_count * definition.roster.hp_per_model;
-
-    const unit: Unit = {
-      instanceId,
-      definitionId: unitData.definitionId,
-      owner: unitData.owner,
-      position: unitData.position,
-      currentHp: maxHp,      // Start at full HP
-      maxHp,
-      hasMoved: false,      // Fresh units can move
-      hasActed: false,      // Fresh units can act
-      supply: definition.supply,
-      ammo: definition.ammo,
-      captureProgress: 0,
-      capturingBuildingId: null,
-    };
+    const unit = createUnit(definition, unitData.owner, unitData.position);
+    const instanceId = unit.instanceId;
 
     units.set(instanceId, unit);
 
-    // Update tile content to show unit (overwrites building if on same tile)
-    if (map[unitData.position.y] && map[unitData.position.y][unitData.position.x]) {
-      map[unitData.position.y][unitData.position.x].content = {
-        type: 'unit',
-        unitId: instanceId,
-      };
+    // Mark every tile the unit covers (4 for titanic units)
+    const size = definition.footprint ?? 1;
+    for (const t of getFootprintTiles(unitData.position, size)) {
+      if (map[t.y] && map[t.y][t.x]) {
+        map[t.y][t.x].content = { type: 'unit', unitId: instanceId };
+      }
     }
   }
 
@@ -169,6 +193,7 @@ export function createInitialState(mapData: MapData): GameState {
     selectedBuildingId: null,
     movePreview: null,
     attackPreview: null,
+    buildPreview: null,
     winner: null,
   };
 }
@@ -197,6 +222,14 @@ class GameEngine {
     
     // Start the game by entering TURN_START phase
     this.setPhase('TURN_START');
+  }
+
+  /**
+   * Tear down the current game (e.g. when returning to the main menu).
+   * The engine is left uninitialized until initialize() is called again.
+   */
+  reset(): void {
+    this.state = null;
   }
 
   /** Get current game state (read-only externally) */
@@ -246,6 +279,17 @@ class GameEngine {
 
     const player = this.state.activePlayer;
 
+    // Factories can produce again this turn. A building is out of action this
+    // turn (no income, no production) if a titanic unit went through it since
+    // the owner's last turn, or one is standing on it now.
+    for (const building of this.state.buildings.values()) {
+      if (building.owner === player) {
+        building.producedThisTurn = false;
+        building.busy = building.disrupted || titanOnBuilding(this.state, building) !== null;
+        building.disrupted = false;
+      }
+    }
+
     // Refresh all units for the active player
     for (const unit of this.state.units.values()) {
       if (unit.owner === player) {
@@ -272,14 +316,10 @@ class GameEngine {
     }
 
     // Calculate income from owned buildings (Wargroove-style: based on building type)
-    const BUILDING_INCOME: Record<BuildingType, number> = {
-      hq: 1000,
-      factory: 500,
-      city: 250,
-    };
+    // Buildings out of action produce nothing this turn
     let income = 0;
     for (const building of this.state.buildings.values()) {
-      if (building.owner === player) {
+      if (building.owner === player && !building.busy) {
         income += BUILDING_INCOME[building.buildingType];
       }
     }
@@ -296,51 +336,58 @@ class GameEngine {
     const mapHeight = this.state.map.length;
     const mapWidth = this.state.map[0]?.length || 0;
 
+    // Each unit is serviced at most once per turn (like the tabletop's "one healing
+    // effect per turn"), by the best adjacent friendly building, even if it
+    // touches several buildings or touches one building on two tiles (Knights).
+    const bestRepair = new Map<string, number>(); // unitId -> repair amount
     for (const building of this.state.buildings.values()) {
       if (building.owner !== player) continue;
 
       const repairAmount = BUILDING_REPAIR[building.buildingType];
-      const adjacentPositions = getAdjacentTiles(building.position, mapHeight, mapWidth);
-
-      for (const pos of adjacentPositions) {
+      for (const pos of getAdjacentTiles(building.position, mapHeight, mapWidth)) {
         const tileContent = this.state.map[pos.y]?.[pos.x]?.content;
         if (tileContent?.type !== 'unit') continue;
-
         const unit = this.state.units.get(tileContent.unitId);
         if (!unit || unit.owner !== player) continue;
+        bestRepair.set(unit.instanceId, Math.max(bestRepair.get(unit.instanceId) ?? 0, repairAmount));
+      }
+    }
 
-        const definition = unitRegistry.get(unit.definitionId);
-        if (!definition) continue;
+    for (const [unitId, repairAmount] of bestRepair) {
+      const unit = this.state.units.get(unitId);
+      if (!unit) continue;
 
-        let actualRepair = 0;
-        let repairCost = 0;
+      const definition = unitRegistry.get(unit.definitionId);
+      if (!definition) continue;
 
-        // Only repair if damaged
-        if (unit.currentHp < unit.maxHp) {
-          const hpToHeal = Math.min(repairAmount, unit.maxHp - unit.currentHp);
-          const costPerHp = Math.floor(definition.cost * 0.1);
-          repairCost = hpToHeal * costPerHp;
+      let actualRepair = 0;
+      let repairCost = 0;
 
-          // Check if player can afford
-          if (this.state.players[player].resources >= repairCost) {
-            this.state.players[player].resources -= repairCost;
-            unit.currentHp = Math.min(unit.maxHp, unit.currentHp + repairAmount);
-            actualRepair = hpToHeal;
-          }
+      // Only repair if damaged
+      if (unit.currentHp < unit.maxHp) {
+        const hpToHeal = Math.min(repairAmount, unit.maxHp - unit.currentHp);
+        const costPerHp = Math.floor(definition.cost * 0.1);
+        repairCost = hpToHeal * costPerHp;
+
+        // Check if player can afford
+        if (this.state.players[player].resources >= repairCost) {
+          this.state.players[player].resources -= repairCost;
+          unit.currentHp = Math.min(unit.maxHp, unit.currentHp + repairAmount);
+          actualRepair = hpToHeal;
         }
+      }
 
-        // Always restore supply and ammo (free)
-        unit.supply = definition.supply;
-        unit.ammo = definition.ammo;
+      // Always restore supply and ammo (free)
+      unit.supply = definition.supply;
+      unit.ammo = definition.ammo;
 
-        if (actualRepair > 0 || definition.supply === unit.supply || definition.ammo === unit.ammo) {
-          eventBus.emit('UNIT_REPAIRED', {
-            unitId: unit.instanceId,
-            hpRestored: actualRepair,
-            supplyRestored: true,
-            cost: repairCost,
-          });
-        }
+      if (actualRepair > 0 || definition.supply === unit.supply || definition.ammo === unit.ammo) {
+        eventBus.emit('UNIT_REPAIRED', {
+          unitId: unit.instanceId,
+          hpRestored: actualRepair,
+          supplyRestored: true,
+          cost: repairCost,
+        });
       }
     }
 
@@ -388,7 +435,8 @@ class GameEngine {
     for (const [buildingId, capturingUnitIds] of capturesByBuilding) {
       const units = this.state.units;
       const survivingCapture = capturingUnitIds.some(id => units.has(id));
-      if (survivingCapture) {
+      // An enemy Knight that moved onto the building in the meantime stops the capture
+      if (survivingCapture && !this.isCaptureBlocked(buildingId, opponent)) {
         const building = this.state.buildings.get(buildingId);
         if (building) {
           const oldOwner = building.owner;
@@ -509,8 +557,143 @@ class GameEngine {
     }
 
     this.state.selectedBuildingId = null;
+    this.state.buildPreview = null;
 
     this.setPhase('IDLE');
+  }
+
+  // ========================================================================
+  // UNIT PRODUCTION
+  // ========================================================================
+
+  /** Whether a building is a type that can produce units */
+  canProduce(buildingId: string): boolean {
+    const building = this.state?.buildings.get(buildingId);
+    return !!building && PRODUCTION_BUILDINGS.includes(building.buildingType);
+  }
+
+  /**
+   * Empty tiles next to a building where a given unit could be placed.
+   * The tile must be on the map, have nothing on it, and be terrain the
+   * unit can move on.
+   */
+  getSpawnTiles(buildingId: string, definitionId: string): Position[] {
+    if (!this.state) return [];
+    const building = this.state.buildings.get(buildingId);
+    const definition = unitRegistry.get(definitionId);
+    if (!building || !definition) return [];
+
+    const height = this.state.map.length;
+    const width = this.state.map[0]?.length || 0;
+    return getAdjacentTiles(building.position, height, width).filter(pos => {
+      const tile = this.state!.map[pos.y][pos.x];
+      if (tile.content.type !== 'empty') return false;
+      return canEndMoveOn(tile.terrainId, definition.movement.type);
+    });
+  }
+
+  /**
+   * The production menu for a building: every unit, with whether it can be
+   * built right now and, if not, why.
+   */
+  getBuildOptions(buildingId: string): BuildOption[] {
+    if (!this.state) return [];
+    const building = this.state.buildings.get(buildingId);
+    if (!building || !this.canProduce(buildingId)) return [];
+
+    const resources = this.state.players[this.state.activePlayer].resources;
+    return unitRegistry
+      .getAll()
+      .slice()
+      .sort((a, b) => a.cost - b.cost)
+      .map(definition => {
+        let reason: string | null = null;
+        if (building.owner !== this.state!.activePlayer) {
+          reason = 'Not your building';
+        } else if ((definition.footprint ?? 1) > 1) {
+          reason = 'Too large for a factory';
+        } else if (building.busy) {
+          reason = 'Out of action (Knight damage)';
+        } else if (building.producedThisTurn) {
+          reason = 'Already built this turn';
+        } else if (resources < definition.cost) {
+          reason = 'Not enough resources';
+        } else if (this.getSpawnTiles(buildingId, definition.id).length === 0) {
+          reason = 'No free tile next to the factory';
+        }
+        return { definition, canBuild: reason === null, reason };
+      });
+  }
+
+  /**
+   * Choose a unit to build at the selected factory and show where it can go.
+   * Resources are only spent once a tile is picked (confirmBuild).
+   */
+  startBuild(definitionId: string): void {
+    if (!this.state) return;
+    if (this.state.phase !== 'BUILDING_SELECTED' && this.state.phase !== 'ACTION_PREVIEW_BUILD') return;
+
+    const buildingId = this.state.selectedBuildingId;
+    if (!buildingId) return;
+
+    const option = this.getBuildOptions(buildingId).find(o => o.definition.id === definitionId);
+    if (!option || !option.canBuild) return;
+
+    const spawnTiles = this.getSpawnTiles(buildingId, definitionId);
+    this.state.buildPreview = { buildingId, definitionId, spawnTiles };
+    eventBus.emit('BUILD_PREVIEW_SHOWN', { buildingId, definitionId, spawnTiles });
+    this.setPhase('ACTION_PREVIEW_BUILD');
+  }
+
+  /** Back out of tile placement to the factory's unit list */
+  cancelBuild(): void {
+    if (!this.state || this.state.phase !== 'ACTION_PREVIEW_BUILD') return;
+    const buildingId = this.state.buildPreview?.buildingId;
+    this.state.buildPreview = null;
+    if (buildingId) {
+      eventBus.emit('BUILD_PREVIEW_HIDDEN', { buildingId });
+    }
+    this.setPhase('BUILDING_SELECTED');
+  }
+
+  /**
+   * Place the chosen unit on a spawn tile: pay for it and create it.
+   * New units can't move or act until the owner's next turn.
+   */
+  confirmBuild(position: Position): void {
+    if (!this.state || this.state.phase !== 'ACTION_PREVIEW_BUILD') return;
+    const preview = this.state.buildPreview;
+    if (!preview) return;
+
+    if (!preview.spawnTiles.some(t => t.x === position.x && t.y === position.y)) return;
+
+    const building = this.state.buildings.get(preview.buildingId);
+    const definition = unitRegistry.get(preview.definitionId);
+    if (!building || !definition) return;
+
+    const player = this.state.activePlayer;
+    const playerState = this.state.players[player];
+
+    // Re-check everything in case state changed since the preview was shown
+    if (building.owner !== player || building.producedThisTurn) return;
+    if (playerState.resources < definition.cost) return;
+    if (this.state.map[position.y]?.[position.x]?.content.type !== 'empty') return;
+
+    playerState.resources -= definition.cost;
+    building.producedThisTurn = true;
+
+    const unit = createUnit(definition, player, position);
+    unit.hasMoved = true;
+    unit.hasActed = true;
+    this.state.units.set(unit.instanceId, unit);
+    placeUnitOnMap(this.state, unit);
+
+    updateVision(this.state);
+
+    eventBus.emit('RESOURCES_CHANGED', { player, resources: playerState.resources });
+    eventBus.emit('UNIT_CREATED', { unit, buildingId: building.id, cost: definition.cost });
+
+    this.deselectBuilding();
   }
 
   // ========================================================================
@@ -675,7 +858,12 @@ class GameEngine {
 
     let finalPosition = { ...oldPosition };
 
-    const isAerial = definition.movement.type === 'fly' || definition.movement.type === 'hover';
+    const isAerial = isAerialMoveType(definition.movement.type);
+
+    if (getUnitSize(unit) > 1) {
+      this.executeFootprintMove(unit, path, oldPosition);
+      return;
+    }
 
     // Move step-by-step
     for (let i = 0; i < path.length; i++) {
@@ -694,15 +882,20 @@ class GameEngine {
         }
       }
 
-      // If step is a building, don't land on it
+      // If step is a building, don't land on it (also when a Knight is standing on it)
       // Aerial units can fly over buildings but cannot land on them
-      if (tile.content.type === 'building') {
+      if (tile.content.type === 'building' || buildingAtTile(this.state, step.x, step.y)) {
         if (!isAerial || isFinalStep) {
           break;
         }
       }
       
-      finalPosition = { ...step };
+      // Only remember tiles the unit could actually stop on. If the move is cut
+      // short (ambush), the unit lands on the last such tile instead of on a
+      // building, a friendly unit, or terrain it can only cross (jump over deep water).
+      if (tile.content.type === 'empty' && canEndMoveOn(tile.terrainId, definition.movement.type)) {
+        finalPosition = { ...step };
+      }
     }
 
     // Verify final destination isn't occupied by another unit
@@ -714,7 +907,7 @@ class GameEngine {
     }
 
     // Clear old position
-    this.state.map[oldPosition.y][oldPosition.x].content = { type: 'empty' };
+    clearUnitFromMap(this.state, unit);
 
     // Consume supply for movement
     unit.supply -= moveCost;
@@ -723,10 +916,7 @@ class GameEngine {
     unit.position = finalPosition;
 
     // Set new position
-    this.state.map[finalPosition.y][finalPosition.x].content = {
-      type: 'unit',
-      unitId,
-    };
+    placeUnitOnMap(this.state, unit);
 
     // Mark as moved
     unit.hasMoved = true;
@@ -741,6 +931,160 @@ class GameEngine {
     this.state.movePreview = null;
 
     this.setPhase('UNIT_MOVED');
+  }
+
+  /**
+   * Move a titanic (2x2) unit along a path of top-left positions.
+   * Titanic units stride over other units (no ambush stop) and trample
+   * enemy ground units they step over. They land on the last position on
+   * the path where all four tiles are free, paying only for steps taken.
+   */
+  private executeFootprintMove(unit: Unit, path: Position[], oldPosition: Position): void {
+    if (!this.state) return;
+    const definition = unitRegistry.get(unit.definitionId);
+    if (!definition) return;
+
+    const size = getUnitSize(unit);
+    const moveType = definition.movement.type;
+
+    // Walk the path: total cost per step, last landable step, units stepped on
+    let cost = 0;
+    let landIndex = -1;
+    let landCost = 0;
+    const steppedOn: string[][] = []; // unit ids under the newly entered tiles, per step
+    const buildingsEntered: string[][] = []; // building ids under the newly entered tiles, per step
+    let prev = oldPosition;
+    for (let i = 0; i < path.length; i++) {
+      const step = path[i];
+      const stepCost = getFootprintStepCost(prev, step, size, moveType, this.state);
+      if (stepCost === null) break;
+      cost += stepCost;
+
+      const before = new Set(getFootprintTiles(prev, size).map(t => `${t.x},${t.y}`));
+      const ids: string[] = [];
+      const crushed: string[] = [];
+      for (const t of getFootprintTiles(step, size)) {
+        if (before.has(`${t.x},${t.y}`)) continue;
+        const content = this.state.map[t.y][t.x].content;
+        if (content.type === 'unit' && content.unitId !== unit.instanceId) ids.push(content.unitId);
+        const building = buildingAtTile(this.state, t.x, t.y);
+        if (building) crushed.push(building.id);
+      }
+      steppedOn.push(ids);
+      buildingsEntered.push(crushed);
+
+      if (canFootprintLand(unit, step, this.state)) {
+        landIndex = i;
+        landCost = cost;
+      }
+      prev = step;
+    }
+
+    const finalPosition = landIndex >= 0 ? { ...path[landIndex] } : { ...oldPosition };
+
+    // Trample enemy ground units stepped over on the way to the landing spot
+    const trampled = new Set<string>();
+    for (let i = 0; i <= landIndex; i++) {
+      for (const id of steppedOn[i]) trampled.add(id);
+    }
+    const pct = definition.trample_damage_pct ?? 0;
+    const killed: string[] = [];
+    if (pct > 0) {
+      for (const victimId of trampled) {
+        const victim = this.state.units.get(victimId);
+        if (!victim || victim.owner === unit.owner) continue;
+        const victimDef = unitRegistry.get(victim.definitionId);
+        if (!victimDef || victimDef.category === 'aircraft') continue; // can't step on fliers
+        const damage = Math.max(1, Math.round(victim.maxHp * pct / 100));
+        victim.currentHp = Math.max(0, victim.currentHp - damage);
+        const destroyed = victim.currentHp === 0;
+        eventBus.emit('UNIT_TRAMPLED', { unitId: unit.instanceId, victimId, damage, destroyed });
+        if (destroyed) killed.push(victimId);
+      }
+    }
+
+    clearUnitFromMap(this.state, unit);
+    unit.supply -= landIndex >= 0 ? landCost : 0;
+    unit.position = finalPosition;
+    placeUnitOnMap(this.state, unit);
+    unit.hasMoved = true;
+
+    for (const id of killed) this.removeUnit(id);
+
+    // Crash through buildings: every building stepped onto (once per move, any owner)
+    const crushedIds = new Set<string>();
+    for (let i = 0; i <= landIndex; i++) {
+      for (const id of buildingsEntered[i]) crushedIds.add(id);
+    }
+    for (const buildingId of crushedIds) {
+      this.crushBuilding(unit, buildingId, definition.crush_damage ?? 0);
+    }
+
+    updateVision(this.state);
+    eventBus.emit('UNIT_MOVED', { unitId: unit.instanceId, from: oldPosition, to: finalPosition });
+    this.state.movePreview = null;
+
+    if (killed.length > 0 || crushedIds.size > 0) {
+      this.checkWinCondition();
+      if (this.state.winner) return;
+    }
+    this.setPhase('UNIT_MOVED');
+  }
+
+  /**
+   * A titanic unit crashes through a building: flat crush damage, and the
+   * building is put out of action. On the owner's own turn it's out of action
+   * for the rest of that turn (income already collected is kept); otherwise on
+   * the owner's next turn.
+   * Cities and factories at 0 HP are wrecked and become ruins; an HQ at 0 HP
+   * is left for the win check.
+   */
+  private crushBuilding(titan: Unit, buildingId: string, damage: number): void {
+    if (!this.state) return;
+    const building = this.state.buildings.get(buildingId);
+    if (!building) return;
+
+    building.hp = Math.max(0, building.hp - damage);
+    const destroyed = building.hp === 0;
+
+    if (building.owner !== null) {
+      if (building.owner === this.state.activePlayer) {
+        building.busy = true;
+      } else {
+        building.disrupted = true;
+      }
+    }
+
+    eventBus.emit('BUILDING_CRUSHED', { unitId: titan.instanceId, buildingId, damage, destroyed });
+
+    if (destroyed && building.buildingType !== 'hq') {
+      this.wreckBuilding(building);
+    }
+  }
+
+  /** Remove a building and leave ruins in its place */
+  private wreckBuilding(building: Building): void {
+    if (!this.state) return;
+    const { x, y } = building.position;
+    this.state.buildings.delete(building.id);
+    const tile = this.state.map[y][x];
+    tile.terrainId = 'ruins';
+    if (tile.content.type === 'building') tile.content = { type: 'empty' };
+    for (const u of this.state.units.values()) {
+      if (u.capturingBuildingId === building.id) u.capturingBuildingId = null;
+    }
+    if (this.state.selectedBuildingId === building.id) this.state.selectedBuildingId = null;
+    updateVision(this.state);
+    eventBus.emit('BUILDING_DESTROYED', { buildingId: building.id, position: { x, y } });
+  }
+
+  /** Whether an enemy titanic unit on the building is blocking this player's capture */
+  isCaptureBlocked(buildingId: string, player: PlayerId): boolean {
+    if (!this.state) return false;
+    const building = this.state.buildings.get(buildingId);
+    if (!building) return false;
+    const titan = titanOnBuilding(this.state, building);
+    return !!titan && titan.owner !== player;
   }
 
   // ========================================================================
@@ -886,6 +1230,23 @@ class GameEngine {
       return;
     }
     const usedSpecial = !!(weapon && definition.weapons.special && weapon === definition.weapons.special);
+
+    // Sweep weapons also hit every other enemy ground unit at range 1.
+    // Damage is worked out from the attacker's state before retaliation (one swing).
+    const sweepHits: NonNullable<CombatResult['sweepHits']> = [];
+    if (weapon.sweep) {
+      const attackerBeforeSwing: Unit = { ...attacker };
+      for (const other of [...this.state.units.values()]) {
+        if (other.instanceId === defender.instanceId || other.owner === attacker.owner) continue;
+        const otherDef = unitRegistry.get(other.definitionId);
+        if (!otherDef || otherDef.category === 'aircraft') continue;
+        if (unitDistance(attacker, other) !== 1) continue;
+        const damage = calculateDamage(attackerBeforeSwing, other, weapon, attackPosition, this.state);
+        if (damage <= 0) continue;
+        sweepHits.push({ unitId: other.instanceId, damage, destroyed: false });
+      }
+    }
+
     const combatResult = this.resolveAttack(
       attacker,
       defender,
@@ -894,12 +1255,23 @@ class GameEngine {
       usedSpecial
     );
 
+    for (const hit of sweepHits) {
+      const other = this.state.units.get(hit.unitId);
+      if (!other) continue;
+      other.currentHp = Math.max(0, other.currentHp - hit.damage);
+      hit.destroyed = other.currentHp === 0;
+    }
+    if (sweepHits.length > 0) combatResult.sweepHits = sweepHits;
+
     // Emit combat event
     eventBus.emit('UNIT_ATTACKED', { combat: combatResult });
 
     // Apply destruction
     if (combatResult.defenderDestroyed) {
       this.removeUnit(defender.instanceId);
+    }
+    for (const hit of sweepHits) {
+      if (hit.destroyed) this.removeUnit(hit.unitId);
     }
 
     if (combatResult.attackerDestroyed) {
@@ -949,10 +1321,11 @@ class GameEngine {
 
     if (building.owner === unit.owner) return;
 
-    const isAdjacent = 
-      Math.abs(unit.position.x - building.position.x) + 
-      Math.abs(unit.position.y - building.position.y) === 1;
+    const isAdjacent = isUnitAdjacentToBuilding(unit, building);
     if (!isAdjacent) return;
+
+    // An enemy Knight standing on it is contesting: no capture
+    if (this.isCaptureBlocked(buildingId, unit.owner)) return;
 
     unit.capturingBuildingId = buildingId;
     unit.hasActed = true;
@@ -989,9 +1362,7 @@ class GameEngine {
     const building = this.state.buildings.get(buildingId);
     if (!building) return;
 
-    const isAdjacent = 
-      Math.abs(unit.position.x - building.position.x) + 
-      Math.abs(unit.position.y - building.position.y) === 1;
+    const isAdjacent = isUnitAdjacentToBuilding(unit, building);
     if (!isAdjacent) return;
 
     // Find all ENEMY units currently capturing this building
@@ -1060,10 +1431,11 @@ class GameEngine {
     for (const building of this.state.buildings.values()) {
       if (building.owner === unit.owner) continue;
 
-      const isAdjacent = 
-        Math.abs(unit.position.x - building.position.x) + 
-        Math.abs(unit.position.y - building.position.y) === 1;
+      const isAdjacent = isUnitAdjacentToBuilding(unit, building);
       if (!isAdjacent) continue;
+
+      // An enemy Knight standing on it blocks the capture outright
+      if (this.isCaptureBlocked(building.id, unit.owner)) continue;
 
       // If building is neutral and enemy is already capturing, can't start capture - must contest instead
       if (building.owner === null) {
@@ -1094,9 +1466,7 @@ class GameEngine {
     if (unit.hasActed) return false;
 
     for (const building of this.state.buildings.values()) {
-      const isAdjacent = 
-        Math.abs(unit.position.x - building.position.x) + 
-        Math.abs(unit.position.y - building.position.y) === 1;
+      const isAdjacent = isUnitAdjacentToBuilding(unit, building);
       if (!isAdjacent) continue;
 
       // Check if enemy is capturing this building
@@ -1122,7 +1492,7 @@ class GameEngine {
     defender: Unit,
     weapon: { damage_vs_armor: Record<string, number>; range_penalty_multiplier: number; min_range: number; max_range: number; uses_ammo: boolean },
     fromPosition: Position,
-    usedSpecial: boolean
+    _usedSpecial: boolean
   ): CombatResult {
     // Calculate damage (attacker has first-strike bonus)
     const damageDealt = calculateDamage(attacker, defender, weapon as any, fromPosition, this.state!, false);
@@ -1148,8 +1518,8 @@ class GameEngine {
       }
     }
 
-    // Consume ammo if special weapon was used
-    if (usedSpecial && attacker.ammo > 0) {
+    // Consume ammo if the weapon uses it
+    if (weapon.uses_ammo && attacker.ammo > 0) {
       attacker.ammo--;
     }
 
@@ -1170,8 +1540,8 @@ class GameEngine {
     const unit = this.state.units.get(unitId);
     if (!unit) return;
 
-    // Clear tile
-    this.state.map[unit.position.y][unit.position.x].content = { type: 'empty' };
+    // Clear every tile it covered
+    clearUnitFromMap(this.state, unit);
 
     // Remove from units map
     this.state.units.delete(unitId);

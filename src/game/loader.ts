@@ -57,76 +57,147 @@ export async function loadUnitData(): Promise<LoadResult> {
   }
 }
 
+/**
+ * Validate a map against the loaded terrain/unit registries.
+ * Returns a list of problems (empty if the map is valid).
+ */
+function validateMap(mapData: MapData, source: string): string[] {
+  const errors: string[] = [];
+  const label = mapData.id || source;
+
+  if (!mapData.id) errors.push(`${source}: map missing id`);
+  if (!mapData.name) errors.push(`${label}: map missing name`);
+  if (!mapData.width || !mapData.height) errors.push(`${label}: map missing dimensions`);
+  if (!mapData.terrain || mapData.terrain.length === 0) {
+    errors.push(`${label}: map missing terrain data`);
+    return errors;
+  }
+
+  for (let y = 0; y < mapData.height; y++) {
+    for (let x = 0; x < mapData.width; x++) {
+      const terrainId = mapData.terrain[y]?.[x];
+      if (!terrainId) {
+        errors.push(`${label}: missing terrain at (${x}, ${y})`);
+        continue;
+      }
+      if (!terrainRegistry.has(terrainId)) {
+        errors.push(`${label}: unknown terrain "${terrainId}" at (${x}, ${y})`);
+      }
+    }
+  }
+
+  const inBounds = (p: { x: number; y: number }) =>
+    p.x >= 0 && p.x < mapData.width && p.y >= 0 && p.y < mapData.height;
+  const occupied = new Set<string>();
+
+  const buildingTiles = new Set<string>();
+  for (const building of mapData.buildings ?? []) {
+    if (!inBounds(building.position)) {
+      errors.push(`${label}: ${building.buildingType} is off the map`);
+    }
+    const key = `${building.position.x},${building.position.y}`;
+    if (buildingTiles.has(key)) errors.push(`${label}: two buildings placed at (${key})`);
+    buildingTiles.add(key);
+  }
+
+  for (const unitPlacement of mapData.units ?? []) {
+    const definition = unitRegistry.get(unitPlacement.definitionId);
+    if (!definition) {
+      errors.push(`${label}: unknown unit "${unitPlacement.definitionId}"`);
+    }
+    // Titanic units cover a 2x2 block with position as its top-left tile
+    const size = definition?.footprint ?? 1;
+    for (let dy = 0; dy < size; dy++) {
+      for (let dx = 0; dx < size; dx++) {
+        const tile = { x: unitPlacement.position.x + dx, y: unitPlacement.position.y + dy };
+        const key = `${tile.x},${tile.y}`;
+        if (!inBounds(tile)) {
+          errors.push(`${label}: unit ${unitPlacement.definitionId} at (${unitPlacement.position.x},${unitPlacement.position.y}) goes off the map`);
+          continue;
+        }
+        if (occupied.has(key)) errors.push(`${label}: two units overlap at (${key})`);
+        if (buildingTiles.has(key)) errors.push(`${label}: unit ${unitPlacement.definitionId} placed on a building at (${key})`);
+        occupied.add(key);
+      }
+    }
+  }
+
+  return errors;
+}
+
+/**
+ * Load every map listed in data/maps/index.json.
+ * A broken map is reported but does not stop the other maps from loading;
+ * this only fails outright if no map could be loaded at all.
+ */
 export async function loadMapData(): Promise<LoadResult> {
   const errors: string[] = [];
 
+  let mapFiles: string[];
   try {
-    const response = await fetch('/data/maps/skirmish_1.json');
+    const response = await fetch('/data/maps/index.json');
     if (!response.ok) {
-      return { success: false, errors: [`Failed to load map data: ${response.status}`] };
+      return { success: false, errors: [`Failed to load map index: ${response.status}`] };
     }
-
-    const mapData: MapData = await response.json();
-
-    if (!mapData.id) {
-      errors.push('Map missing id');
-    }
-    if (!mapData.name) {
-      errors.push('Map missing name');
-    }
-    if (!mapData.width || !mapData.height) {
-      errors.push('Map missing dimensions');
-    }
-    if (!mapData.terrain || mapData.terrain.length === 0) {
-      errors.push('Map missing terrain data');
-    }
-
-    for (let y = 0; y < mapData.height; y++) {
-      for (let x = 0; x < mapData.width; x++) {
-        const terrainId = mapData.terrain[y]?.[x];
-        if (!terrainId) {
-          errors.push(`Map missing terrain at position (${x}, ${y})`);
-          continue;
-        }
-        if (!terrainRegistry.has(terrainId)) {
-          errors.push(`Map references unknown terrain: ${terrainId}`);
-        }
-      }
-    }
-
-    for (const unitPlacement of mapData.units) {
-      if (!unitRegistry.has(unitPlacement.definitionId)) {
-        errors.push(`Map references unknown unit: ${unitPlacement.definitionId}`);
-      }
-      if (unitPlacement.position.x < 0 || unitPlacement.position.x >= mapData.width) {
-        errors.push(`Unit ${unitPlacement.definitionId} has invalid x position`);
-      }
-      if (unitPlacement.position.y < 0 || unitPlacement.position.y >= mapData.height) {
-        errors.push(`Unit ${unitPlacement.definitionId} has invalid y position`);
-      }
-    }
-
-    if (errors.length === 0) {
-      mapRegistry.register(mapData);
-    }
-
-    return { success: errors.length === 0, errors };
+    mapFiles = await response.json();
   } catch (error) {
-    return { success: false, errors: [`Error loading map: ${error}`] };
+    return { success: false, errors: [`Error loading map index: ${error}`] };
   }
+
+  // Start fresh so reloading (e.g. React StrictMode running effects twice) is safe
+  mapRegistry.clear();
+  const seenIds = new Set<string>();
+
+  let loaded = 0;
+  for (const file of mapFiles) {
+    try {
+      const response = await fetch(`/data/maps/${encodeURIComponent(file)}`);
+      if (!response.ok) {
+        errors.push(`Failed to load map ${file}: ${response.status}`);
+        continue;
+      }
+      const mapData: MapData = await response.json();
+      const mapErrors = validateMap(mapData, file);
+      if (mapData.id && seenIds.has(mapData.id)) {
+        mapErrors.push(`${file}: duplicate map id "${mapData.id}"`);
+      }
+      seenIds.add(mapData.id);
+      if (mapErrors.length > 0) {
+        errors.push(...mapErrors);
+        continue;
+      }
+      mapRegistry.register(mapData);
+      loaded++;
+    } catch (error) {
+      errors.push(`Error loading map ${file}: ${error}`);
+    }
+  }
+
+  return { success: loaded > 0, errors };
 }
 
-export async function loadAllData(): Promise<LoadResult> {
-  const allErrors: string[] = [];
+export interface LoadAllResult extends LoadResult {
+  /** Non-fatal problems, e.g. a single map that failed validation */
+  warnings: string[];
+}
+
+export async function loadAllData(): Promise<LoadAllResult> {
+  const fatal: string[] = [];
 
   const terrainResult = await loadTerrainData();
-  allErrors.push(...terrainResult.errors);
+  fatal.push(...terrainResult.errors);
 
   const unitResult = await loadUnitData();
-  allErrors.push(...unitResult.errors);
+  fatal.push(...unitResult.errors);
 
+  // Map problems only block startup if no map loaded at all
   const mapResult = await loadMapData();
-  allErrors.push(...mapResult.errors);
+  const warnings: string[] = [];
+  if (mapResult.success) {
+    warnings.push(...mapResult.errors);
+  } else {
+    fatal.push(...mapResult.errors, 'No playable maps could be loaded');
+  }
 
-  return { success: allErrors.length === 0, errors: allErrors };
+  return { success: fatal.length === 0, errors: fatal, warnings };
 }

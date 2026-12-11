@@ -1,6 +1,7 @@
 {
   "id": "skirmish_1",
   "name": "The Crucible",
+  "description": "The original skirmish map. Armies start in opposite corners with a river crossing between them. Fog of war is on.",
   "width": 16,
   "height": 12,
   "fogOfWar": true,

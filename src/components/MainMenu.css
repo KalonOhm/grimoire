@@ -1,0 +1,247 @@
+.menu-screen {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at center, #22223a 0%, #0d0d1a 70%);
+  color: #ffffff;
+}
+
+.menu-panel {
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 36px 40px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+.menu-title-panel {
+  text-align: center;
+  min-width: 360px;
+}
+
+.menu-title {
+  font-size: 64px;
+  font-weight: 800;
+  letter-spacing: 6px;
+  text-transform: uppercase;
+  background: linear-gradient(90deg, #4488ff, #ff4444);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.menu-subtitle {
+  margin-top: 4px;
+  color: #888888;
+  letter-spacing: 8px;
+  text-transform: uppercase;
+  font-size: 14px;
+}
+
+.menu-buttons {
+  margin-top: 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+}
+
+.menu-btn {
+  padding: 12px 36px;
+  border: 2px solid #4488ff;
+  border-radius: 6px;
+  background: transparent;
+  color: #88bbff;
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.menu-btn:hover {
+  background: #4488ff;
+  color: #ffffff;
+}
+
+.menu-btn.primary {
+  min-width: 200px;
+}
+
+.menu-btn.small {
+  padding: 6px 14px;
+  font-size: 12px;
+}
+
+.menu-btn.danger {
+  border-color: #ff4444;
+  color: #ff8888;
+}
+
+.menu-btn.danger:hover {
+  background: #ff4444;
+  color: #ffffff;
+}
+
+/* Map selection */
+
+.menu-maps-panel {
+  width: min(820px, 94vw);
+}
+
+.menu-header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+.menu-header > .menu-btn {
+  justify-self: start;
+}
+
+.menu-header h2 {
+  font-size: 24px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+
+.map-select {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 24px;
+}
+
+.map-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.map-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  color: #ffffff;
+  cursor: pointer;
+  text-align: left;
+}
+
+.map-card:hover {
+  border-color: rgba(68, 136, 255, 0.6);
+}
+
+.map-card.selected {
+  border-color: #4488ff;
+  background: rgba(68, 136, 255, 0.15);
+  box-shadow: 0 0 12px rgba(68, 136, 255, 0.25);
+}
+
+.map-name {
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.map-meta {
+  font-size: 12px;
+  color: #999999;
+}
+
+.map-details h3 {
+  font-size: 22px;
+  margin-bottom: 8px;
+}
+
+.map-description {
+  color: #aaaaaa;
+  font-size: 14px;
+  line-height: 1.5;
+  margin-bottom: 16px;
+}
+
+.map-stats {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  font-size: 14px;
+  margin-bottom: 24px;
+}
+
+.map-stats dt {
+  color: #888888;
+}
+
+.menu-warnings {
+  margin-top: 20px;
+  font-size: 12px;
+  color: #ffaa44;
+}
+
+.menu-warnings pre {
+  margin-top: 8px;
+  padding: 10px;
+  background: rgba(0, 0, 0, 0.4);
+  border-radius: 4px;
+  white-space: pre-wrap;
+  max-height: 150px;
+  overflow: auto;
+}
+
+/* In-game overlays (leave confirmation, game over) */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.modal {
+  background: #16162a;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  padding: 28px 32px;
+  text-align: center;
+  color: #ffffff;
+  min-width: 320px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+
+.modal h2 {
+  font-size: 24px;
+  margin-bottom: 10px;
+}
+
+.modal p {
+  color: #aaaaaa;
+  margin-bottom: 24px;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+
+.modal .winner-1 {
+  color: #88bbff;
+}
+
+.modal .winner-2 {
+  color: #ff8888;
+}
