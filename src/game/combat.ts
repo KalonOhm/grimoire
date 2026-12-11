@@ -7,6 +7,12 @@
 import { Unit, Weapon, CombatResult, Position, ArmorClass, GameState } from './types';
 import { unitRegistry, terrainRegistry } from './registry';
 import { isUnitVisible } from './vision';
+import { getUnitSize, getUnitTiles, footprintDistance } from './footprint';
+
+/** A weapon is usable if it doesn't need ammo, or the unit has ammo left */
+export function weaponReady(unit: Unit, weapon: Weapon | undefined): weapon is Weapon {
+  return !!weapon && (!weapon.uses_ammo || unit.ammo > 0);
+}
 
 // ============================================================================
 // UNIT EFFECTIVENESS CALCULATION
@@ -80,10 +86,13 @@ export function getUnitEffectiveness(unit: Unit): number {
 export function isInRange(
   attackerPos: Position,
   defenderPos: Position,
-  weapon: Weapon
+  weapon: Weapon,
+  attackerSize: number = 1,
+  defenderSize: number = 1
 ): boolean {
-  // Manhattan distance: |x1-x2| + |y1-y2|
-  const distance = Math.abs(attackerPos.x - defenderPos.x) + Math.abs(attackerPos.y - defenderPos.y);
+  // Distance between the nearest tiles of the two footprints
+  // (plain Manhattan distance for ordinary 1-tile units)
+  const distance = footprintDistance(attackerPos, attackerSize, defenderPos, defenderSize);
   
   // Must be >= min_range AND <= max_range
   return distance >= weapon.min_range && distance <= weapon.max_range;
@@ -134,15 +143,17 @@ export function getBestRetaliationWeapon(
   const specialDamage = special?.damage_vs_armor[targetArmor] ?? -1;
 
   // Get viable weapons (check range for BOTH)
-  const auxiliaryViable = auxiliary && auxiliaryDamage >= 0 && 
-      isInRange(defender.position, target.position, auxiliary);
-  const specialViable = special && specialDamage >= 0 && defender.ammo > 0 && 
-      isInRange(defender.position, target.position, special);
+  const dSize = getUnitSize(defender);
+  const tSize = getUnitSize(target);
+  const auxiliaryViable = weaponReady(defender, auxiliary) && auxiliaryDamage >= 0 && 
+      isInRange(defender.position, target.position, auxiliary, dSize, tSize);
+  const specialViable = weaponReady(defender, special) && specialDamage >= 0 && 
+      isInRange(defender.position, target.position, special, dSize, tSize);
 
-  // Infantry types → use auxiliary (conserve special ammo)
-  const preferAuxiliary = targetArmor === 'light_infantry' || 
+  // Infantry types → use auxiliary (conserve special ammo, if the special uses any)
+  const preferAuxiliary = !!special?.uses_ammo && (targetArmor === 'light_infantry' || 
                        targetArmor === 'heavy_infantry' || 
-                       targetArmor === 'mounted';
+                       targetArmor === 'mounted');
   
   if (preferAuxiliary && auxiliaryViable) {
     return auxiliary;
@@ -177,15 +188,17 @@ export function getBestWeaponForTarget(
   const specialDamage = special?.damage_vs_armor[targetArmor] ?? -1;
 
   // Get viable weapons (check range for BOTH)
-  const auxiliaryViable = auxiliary && auxiliaryDamage >= 0 && 
-      isInRange(attacker.position, target.position, auxiliary);
-  const specialViable = special && specialDamage >= 0 && attacker.ammo > 0 && 
-      isInRange(attacker.position, target.position, special);
+  const aSize = getUnitSize(attacker);
+  const tSize = getUnitSize(target);
+  const auxiliaryViable = weaponReady(attacker, auxiliary) && auxiliaryDamage >= 0 && 
+      isInRange(attacker.position, target.position, auxiliary, aSize, tSize);
+  const specialViable = weaponReady(attacker, special) && specialDamage >= 0 && 
+      isInRange(attacker.position, target.position, special, aSize, tSize);
 
-  // Infantry types → use auxiliary (conserve special ammo)
-  const preferAuxiliary = targetArmor === 'light_infantry' || 
+  // Infantry types → use auxiliary (conserve special ammo, if the special uses any)
+  const preferAuxiliary = !!special?.uses_ammo && (targetArmor === 'light_infantry' || 
                        targetArmor === 'heavy_infantry' || 
-                       targetArmor === 'mounted';
+                       targetArmor === 'mounted');
   
   if (preferAuxiliary && auxiliaryViable) {
     return auxiliary;
@@ -224,7 +237,7 @@ export function getValidTargets(
     if (!canTarget(attacker, unit, weapon, gameState)) continue;
     
     // Check if in range
-    if (!isInRange(fromPosition, unit.position, weapon)) continue;
+    if (!isInRange(fromPosition, unit.position, weapon, getUnitSize(attacker), getUnitSize(unit))) continue;
     
     targets.push(unit);
   }
@@ -250,8 +263,8 @@ export function getAllValidTargetsInRange(
   const special = attackerDef.weapons.special;
 
   // Determine which weapons to use based on fire_after_move setting
-  const useAuxiliary = auxiliary && (!fireAfterMoveOnly || auxiliary.fire_after_move === true);
-  const useSpecial = special && attacker.ammo > 0 && (!fireAfterMoveOnly || special.fire_after_move === true);
+  const useAuxiliary = weaponReady(attacker, auxiliary) && (!fireAfterMoveOnly || auxiliary.fire_after_move === true);
+  const useSpecial = weaponReady(attacker, special) && (!fireAfterMoveOnly || special.fire_after_move === true);
 
   // Get targets for auxiliary weapon (always checked - even without ammo)
   const auxiliaryTargets = useAuxiliary
@@ -260,7 +273,7 @@ export function getAllValidTargetsInRange(
 
   // Get targets for special weapon (only if has ammo)
   const specialTargets = useSpecial 
-    ? getValidTargets(attacker, special, fromPosition, gameState) 
+    ? getValidTargets(attacker, special!, fromPosition, gameState) 
     : [];
 
   // Combine: first add all auxiliary targets, then add special targets ONLY if not already in range
@@ -293,9 +306,11 @@ function applyRangePenalty(
   baseDamage: number,
   attackerPos: Position,
   defenderPos: Position,
-  weapon: Weapon
+  weapon: Weapon,
+  attackerSize: number = 1,
+  defenderSize: number = 1
 ): number {
-  const distance = Math.abs(attackerPos.x - defenderPos.x) + Math.abs(attackerPos.y - defenderPos.y);
+  const distance = footprintDistance(attackerPos, attackerSize, defenderPos, defenderSize);
 
   // No penalty at melee/close range
   if (distance <= 1) {
@@ -319,14 +334,17 @@ function applyRangePenalty(
  * Incoming damage: 50
  * Reduced damage: 50 × (1 - 0.30) = 35
  */
-function getTerrainDefense(position: Position, gameState: GameState): number {
-  const tile = gameState.map[position.y]?.[position.x];
-  if (!tile) return 0;
-
-  const terrain = terrainRegistry.get(tile.terrainId);
-  if (!terrain) return 0;
-
-  return terrain.defense;
+function getTerrainDefense(defender: Unit, gameState: GameState): number {
+  // Multi-tile units use the worst terrain they're standing on
+  let worst: number | null = null;
+  for (const pos of getUnitTiles(defender)) {
+    const tile = gameState.map[pos.y]?.[pos.x];
+    if (!tile) continue;
+    const terrain = terrainRegistry.get(tile.terrainId);
+    if (!terrain) continue;
+    worst = worst === null ? terrain.defense : Math.min(worst, terrain.defense);
+  }
+  return worst ?? 0;
 }
 
 // ============================================================================
@@ -370,10 +388,10 @@ export function calculateDamage(
   let damage = baseDamage * attackerEffectiveness;
 
   // Step 3: Apply range penalty
-  damage = applyRangePenalty(damage, fromPosition, defender.position, weapon);
+  damage = applyRangePenalty(damage, fromPosition, defender.position, weapon, getUnitSize(attacker), getUnitSize(defender));
 
   // Step 4: Apply terrain defense reduction
-  const terrainDefense = getTerrainDefense(defender.position, gameState);
+  const terrainDefense = getTerrainDefense(defender, gameState);
   const defenseReduction = terrainDefense / 100;
   damage = damage * (1 - defenseReduction);
 
@@ -414,16 +432,19 @@ export function canRetaliate(
   const auxiliaryWeapon = defenderDef.weapons.auxiliary;
   const specialWeapon = defenderDef.weapons.special;
 
+  const dSize = getUnitSize(defender);
+  const aSize = getUnitSize(attacker);
+
   // Check if special weapon can target and is in range
-  if (specialWeapon && defender.ammo > 0 && canTarget(defender, attacker, specialWeapon, gameState)) {
-    if (isInRange(defenderPosition, attacker.position, specialWeapon)) {
+  if (weaponReady(defender, specialWeapon) && canTarget(defender, attacker, specialWeapon, gameState)) {
+    if (isInRange(defenderPosition, attacker.position, specialWeapon, dSize, aSize)) {
       return true;
     }
   }
 
   // Check if auxiliary weapon can target and is in range
-  if (canTarget(defender, attacker, auxiliaryWeapon, gameState)) {
-    if (isInRange(defenderPosition, attacker.position, auxiliaryWeapon)) {
+  if (weaponReady(defender, auxiliaryWeapon) && canTarget(defender, attacker, auxiliaryWeapon, gameState)) {
+    if (isInRange(defenderPosition, attacker.position, auxiliaryWeapon, dSize, aSize)) {
       return true;
     }
   }
@@ -464,10 +485,7 @@ export function resolveCombat(
   if (!defenderDestroyed && canRetaliate(defender, attacker, defender.position, gameState)) {
     const defenderDef = unitRegistry.get(defender.definitionId);
     if (defenderDef) {
-      // Prefer special if has ammo, otherwise auxiliary
-      const retaliationWeapon = defenderDef.weapons.special && defender.ammo > 0
-        ? defenderDef.weapons.special
-        : defenderDef.weapons.auxiliary;
+      const retaliationWeapon = getBestRetaliationWeapon(defender, attacker, gameState) ?? defenderDef.weapons.auxiliary;
 
       // Defender retaliates using their current HP (after taking damage)
       const defenderAfterDamageUnit: Unit = {

@@ -1,5 +1,6 @@
 import { GameState, Position, Unit } from './types';
 import { unitRegistry } from './registry';
+import { getUnitSize, getUnitTiles, unitDistance } from './footprint';
 
 function positionKey(x: number, y: number): string {
   return `${x},${y}`;
@@ -54,18 +55,31 @@ export function updateVision(state: GameState): void {
         }
       }
 
-      for (let dy = -vision; dy <= vision; dy++) {
-        for (let dx = -vision; dx <= vision; dx++) {
-          const checkPos = { x: unit.position.x + dx, y: unit.position.y + dy };
-          if (
-            checkPos.x >= 0 && checkPos.x < mapWidth &&
-            checkPos.y >= 0 && checkPos.y < mapHeight &&
-            manhattanDistance(unit.position, checkPos) <= vision
-          ) {
-            state.visibleTiles.add(positionKey(checkPos.x, checkPos.y));
+      // Titanic units see from every tile they cover
+      for (const origin of getUnitTiles(unit)) {
+        for (let dy = -vision; dy <= vision; dy++) {
+          for (let dx = -vision; dx <= vision; dx++) {
+            const checkPos = { x: origin.x + dx, y: origin.y + dy };
+            if (
+              checkPos.x >= 0 && checkPos.x < mapWidth &&
+              checkPos.y >= 0 && checkPos.y < mapHeight &&
+              manhattanDistance(origin, checkPos) <= vision
+            ) {
+              state.visibleTiles.add(positionKey(checkPos.x, checkPos.y));
+            }
           }
         }
       }
+    }
+  }
+
+  // A titanic enemy can't be half-seen: if any of its tiles is in view,
+  // reveal the whole footprint
+  for (const unit of state.units.values()) {
+    if (unit.owner === activePlayer || getUnitSize(unit) === 1) continue;
+    const tiles = getUnitTiles(unit);
+    if (tiles.some(t => state.visibleTiles.has(positionKey(t.x, t.y)))) {
+      for (const t of tiles) state.visibleTiles.add(positionKey(t.x, t.y));
     }
   }
 }
@@ -73,6 +87,11 @@ export function updateVision(state: GameState): void {
 export function isUnitVisible(unit: Unit, state: GameState): boolean {
   if (!state.fogOfWar) return true;
   if (unit.owner === state.activePlayer) return true;
+
+  // Titanic units: visible if any covered tile is visible, and too big to hide in cover
+  if (getUnitSize(unit) > 1) {
+    return getUnitTiles(unit).some(t => state.visibleTiles.has(positionKey(t.x, t.y)));
+  }
 
   const key = positionKey(unit.position.x, unit.position.y);
   if (!state.visibleTiles.has(key)) return false;
@@ -83,7 +102,7 @@ export function isUnitVisible(unit: Unit, state: GameState): boolean {
       // Must be adjacent (distance 1) or on the same tile (distance 0) to be seen
       for (const friendlyUnit of state.units.values()) {
         if (friendlyUnit.owner === state.activePlayer) {
-          if (manhattanDistance(unit.position, friendlyUnit.position) <= 1) {
+          if (unitDistance(friendlyUnit, unit) <= 1) {
             return true;
           }
         }

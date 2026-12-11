@@ -1,9 +1,11 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 import { GameState, Position, Unit } from '../game/types';
 import { unitRegistry } from '../game/registry';
 import { gameEngine } from '../game/engine';
 import { getAllValidTargetsInRange } from '../game/combat';
 import { isUnitVisible } from '../game/vision';
+import { getUnitSize, unitCovers, isUnitAdjacentToBuilding } from '../game/footprint';
 import './GameBoard.css';
 
 const TILE_SIZE = 64;
@@ -14,7 +16,9 @@ const TERRAIN_COLORS: Record<string, string> = {
   plains: '#4a7c3f',
   forest: '#2d5a27',
   road: '#8b7355',
-  water: '#1a4d7c',
+  shallows: '#3f86a8',
+  lake: '#1a4d7c',
+  abyssal: '#0b1f3a',
   impassable: '#3a3a3a',
   hq: '#8b0000',
   factory: '#555555',
@@ -55,7 +59,7 @@ interface GameBoardProps {
 interface BuildingTriangleProps {
   position: Position;
   terrainId: string;
-  buildings: Map<string, { id: string; owner: number | null; position: Position }>;
+  buildings: Map<string, { id: string; owner: number | null; position: Position; busy?: boolean; disrupted?: boolean }>;
   gameState?: { units: Map<string, { instanceId: string; capturingBuildingId: string | null }> };
   isFogged?: boolean;
 }
@@ -114,12 +118,28 @@ function BuildingTriangle({ position, terrainId, buildings, gameState, isFogged 
       {gameState?.units && Array.from(gameState.units.values()).some(u => u.capturingBuildingId === Array.from(buildings.values()).find(b => b.position.x === position.x && b.position.y === position.y)?.id) && (
         <span className="building-capture-indicator">⚑</span>
       )}
+      {(() => {
+        const b = Array.from(buildings.values()).find(b => b.position.x === position.x && b.position.y === position.y);
+        return b && (b.busy || b.disrupted) && !isFogged
+          ? <span className="building-busy-indicator" title="Out of action: no income or production this turn">⚒</span>
+          : null;
+      })()}
     </div>
   );
 }
 
+/** The currently selected unit, if it is a titanic (multi-tile) unit */
+function selectedTitanic(s: GameState | null): Unit | null {
+  if (!s?.selectedUnitId) return null;
+  const unit = s.units.get(s.selectedUnitId);
+  return unit && getUnitSize(unit) > 1 ? unit : null;
+}
+
 export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: GameBoardProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  // Titanic units move by their centre vertex: track the tile corner nearest the cursor
+  const [hoveredVertex, setHoveredVertex] = useState<Position | null>(null);
+  const hoveredVertexRef = useRef<Position | null>(null);
   
   const handleTileClick = useCallback((x: number, y: number) => {
     const position: Position = { x, y };
@@ -163,11 +183,28 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
         break;
       }
 
+      case 'ACTION_PREVIEW_BUILD': {
+        const buildPreview = freshState.buildPreview;
+        if (buildPreview && buildPreview.spawnTiles.some(t => t.x === x && t.y === y)) {
+          gameEngine.confirmBuild(position);
+        } else {
+          // Clicking anywhere else goes back to the unit list
+          gameEngine.cancelBuild();
+        }
+        break;
+      }
+
       case 'ACTION_PREVIEW_MOVE': {
         const movePreview = freshState.movePreview;
-        if (movePreview && movePreview.reachableTiles.some(t => t.x === x && t.y === y)) {
-          gameEngine.selectMoveDestination(position);
-          gameEngine.executeMove(position);
+        // Titanic units: the destination is the hovered vertex (top-left = vertex - 1)
+        let destination = position;
+        if (selectedTitanic(freshState)) {
+          const v = hoveredVertexRef.current;
+          destination = v ? { x: v.x - 1, y: v.y - 1 } : { x: -1, y: -1 };
+        }
+        if (movePreview && movePreview.reachableTiles.some(t => t.x === destination.x && t.y === destination.y)) {
+          gameEngine.selectMoveDestination(destination);
+          gameEngine.executeMove(destination);
         } else {
           gameEngine.hideMovePreview();
         }
@@ -178,7 +215,10 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
       case 'ACTION_PREVIEW_ATTACK_AFTER_MOVE': {
         const attackPreview = freshState.attackPreview;
         if (attackPreview) {
-          const target = attackPreview.targets.find(t => t.position.x === x && t.position.y === y);
+          const target = attackPreview.targets.find(t => {
+            const targetUnit = freshState.units.get(t.unitId);
+            return targetUnit ? unitCovers(targetUnit, x, y) : false;
+          });
           if (target) {
             gameEngine.executeAttack(target.unitId);
           }
@@ -192,23 +232,66 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
 
   const handleTileEnter = useCallback((x: number, y: number) => {
     onTileHover?.({ x, y });
-    if (gameEngine.getState()?.phase === 'ACTION_PREVIEW_MOVE') {
+    const s = gameEngine.getState();
+    if (s?.phase === 'ACTION_PREVIEW_MOVE' && !selectedTitanic(s)) {
       gameEngine.updateHoverPath({ x, y });
     }
   }, [onTileHover]);
 
   const handleTileLeave = useCallback(() => {
     onTileLeave?.();
-    if (gameEngine.getState()?.phase === 'ACTION_PREVIEW_MOVE') {
+    const s = gameEngine.getState();
+    if (s?.phase === 'ACTION_PREVIEW_MOVE' && !selectedTitanic(s)) {
       gameEngine.updateHoverPath(null);
     }
   }, [onTileLeave]);
 
+  // Snap the cursor to the nearest tile corner while a titanic unit is moving
+  const handleBoardMouseMove = useCallback((e: ReactMouseEvent<HTMLDivElement>) => {
+    const s = gameEngine.getState();
+    if (s?.phase !== 'ACTION_PREVIEW_MOVE' || !selectedTitanic(s)) {
+      if (hoveredVertexRef.current) {
+        hoveredVertexRef.current = null;
+        setHoveredVertex(null);
+      }
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const v = {
+      x: Math.round((e.clientX - rect.left) / TILE_SIZE),
+      y: Math.round((e.clientY - rect.top) / TILE_SIZE),
+    };
+    const prev = hoveredVertexRef.current;
+    if (prev && prev.x === v.x && prev.y === v.y) return;
+    hoveredVertexRef.current = v;
+    setHoveredVertex(v);
+    gameEngine.updateHoverPath({ x: v.x - 1, y: v.y - 1 });
+  }, []);
+
   const mapHeight = state.map.length;
   const mapWidth = state.map[0]?.length || 0;
 
+  const movingTitanic = state.phase === 'ACTION_PREVIEW_MOVE' ? selectedTitanic(state) : null;
+
   const isReachableTile = (x: number, y: number) => {
+    if (movingTitanic) return false; // titanic destinations are shown as vertices instead
     return state.movePreview?.reachableTiles.some(t => t.x === x && t.y === y);
+  };
+
+  // Every tile some reachable titanic position would cover (light highlight)
+  const titanZone = new Set<string>();
+  if (movingTitanic && state.movePreview) {
+    for (const r of state.movePreview.reachableTiles) {
+      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) titanZone.add(`${r.x + dx},${r.y + dy}`);
+    }
+  }
+  const ghostTopLeft = movingTitanic && hoveredVertex &&
+    state.movePreview?.reachableTiles.some(t => t.x === hoveredVertex.x - 1 && t.y === hoveredVertex.y - 1)
+    ? { x: hoveredVertex.x - 1, y: hoveredVertex.y - 1 }
+    : null;
+
+  const isSpawnTile = (x: number, y: number) => {
+    return state.buildPreview?.spawnTiles.some(t => t.x === x && t.y === y);
   };
 
   const isBlockedTile = (x: number, y: number) => {
@@ -230,12 +313,15 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
   };
 
   const isAttackTarget = (x: number, y: number) => {
-    return state.attackPreview?.targets.some(t => t.position.x === x && t.position.y === y);
+    return state.attackPreview?.targets.some(t => {
+      const targetUnit = state.units.get(t.unitId);
+      return targetUnit ? unitCovers(targetUnit, x, y) : false;
+    });
   };
 
   const isSelectedUnit = (x: number, y: number) => {
     const unit = state.units.get(state.selectedUnitId || '');
-    return unit?.position.x === x && unit?.position.y === y;
+    return unit ? unitCovers(unit, x, y) : false;
   };
 
   const isSelectedBuilding = (x: number, y: number) => {
@@ -251,6 +337,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
           width: mapWidth * TILE_SIZE,
           height: mapHeight * TILE_SIZE,
         }}
+        onMouseMove={handleBoardMouseMove}
       >
         {state.map.map((row, y) =>
           row.map((tile, x) => {
@@ -273,6 +360,8 @@ const isBlockedEnemy = isBlockedByEnemy(x, y);
 
             let tileClass = 'tile';
             if (isReachable) tileClass += ' tile-reachable';
+            if (titanZone.has(`${x},${y}`)) tileClass += ' tile-titan-zone';
+            if (isSpawnTile(x, y)) tileClass += ' tile-spawn';
             if (isTarget) tileClass += ' tile-attack-target';
             if (isUnitSelected) tileClass += ' tile-unit-selected';
             if (isBuildingSelected) tileClass += ' tile-building-selected';
@@ -324,7 +413,8 @@ const isBlockedEnemy = isBlockedByEnemy(x, y);
               }
             : baseColors;
           
-          const letter = definition.name.charAt(0).toUpperCase();
+          const letter = definition.label ?? definition.name.charAt(0).toUpperCase();
+          const size = getUnitSize(unit);
           const hpValue = Math.max(1, Math.round((unit.currentHp / unit.maxHp) * 10));
           const isCapturing = (unit as any).capturingBuildingId;
 
@@ -332,10 +422,12 @@ const isBlockedEnemy = isBlockedByEnemy(x, y);
             <div
               key={unit.instanceId}
               data-unit-id={unit.instanceId}
-              className={`unit ${isSpent ? 'unit-spent' : ''} ${isCapturing ? 'unit-capturing' : ''}`}
+              className={`unit ${size > 1 ? 'unit-titanic' : ''} ${isSpent ? 'unit-spent' : ''} ${isCapturing ? 'unit-capturing' : ''}`}
               style={{
-                left: unit.position.x * TILE_SIZE + TILE_SIZE / 2,
-                top: unit.position.y * TILE_SIZE + TILE_SIZE / 2,
+                // Centre of the footprint (the centre vertex for a 2x2 unit)
+                left: unit.position.x * TILE_SIZE + (size * TILE_SIZE) / 2,
+                top: unit.position.y * TILE_SIZE + (size * TILE_SIZE) / 2,
+                ...(size > 1 ? { width: size * TILE_SIZE - 16, height: size * TILE_SIZE - 16 } : {}),
                 backgroundColor: colors.bg,
                 borderColor: colors.border,
               }}
@@ -347,13 +439,34 @@ const isBlockedEnemy = isBlockedByEnemy(x, y);
           );
         })}
 
+        {movingTitanic && state.movePreview?.reachableTiles.map(r => (
+          <div
+            key={`vertex-${r.x}-${r.y}`}
+            className="titan-vertex"
+            style={{ left: (r.x + 1) * TILE_SIZE, top: (r.y + 1) * TILE_SIZE }}
+          />
+        ))}
+
+        {ghostTopLeft && (
+          <div
+            className="titan-ghost"
+            style={{
+              left: ghostTopLeft.x * TILE_SIZE,
+              top: ghostTopLeft.y * TILE_SIZE,
+              width: 2 * TILE_SIZE,
+              height: 2 * TILE_SIZE,
+            }}
+          />
+        )}
+
         {state.movePreview?.hoverPath && state.movePreview.hoverPath.map((pos, idx) => (
           <div
             key={`path-${idx}`}
             className="hover-path-dot"
             style={{
-              left: pos.x * TILE_SIZE + TILE_SIZE / 2,
-              top: pos.y * TILE_SIZE + TILE_SIZE / 2,
+              // Titanic paths are top-left positions: draw at the centre vertex
+              left: movingTitanic ? (pos.x + 1) * TILE_SIZE : pos.x * TILE_SIZE + TILE_SIZE / 2,
+              top: movingTitanic ? (pos.y + 1) * TILE_SIZE : pos.y * TILE_SIZE + TILE_SIZE / 2,
               width: 12,
               height: 12,
               backgroundColor: 'rgba(255, 255, 255, 0.7)',
@@ -455,10 +568,10 @@ function ActionPanel({
     
     for (const building of state.buildings.values()) {
       if (building.owner === selectedUnit.owner) continue;
+      // Skip buildings an enemy Knight is standing on (capture blocked)
+      if (gameEngine.isCaptureBlocked(building.id, selectedUnit.owner)) continue;
       
-      const isAdjacent = 
-        Math.abs(selectedUnit.position.x - building.position.x) + 
-        Math.abs(selectedUnit.position.y - building.position.y) === 1;
+      const isAdjacent = isUnitAdjacentToBuilding(selectedUnit, building);
       if (isAdjacent) {
         gameEngine.executeCapture(building.id);
         return;
@@ -474,9 +587,7 @@ function ActionPanel({
     if (!selectedUnit) return;
     
     for (const building of state.buildings.values()) {
-      const isAdjacent = 
-        Math.abs(selectedUnit.position.x - building.position.x) + 
-        Math.abs(selectedUnit.position.y - building.position.y) === 1;
+      const isAdjacent = isUnitAdjacentToBuilding(selectedUnit, building);
       if (!isAdjacent) continue;
       
       const enemyCapturing = [...state.units.values()].find(
@@ -521,6 +632,8 @@ function ActionPanel({
   );
 }
 
+const BUILD_PANEL_WIDTH = 230;
+
 function BuildingActionPanel({
   building,
   boardWidth
@@ -528,35 +641,74 @@ function BuildingActionPanel({
   building: { id: string; buildingType: string; position: Position; owner: number | null };
   boardWidth: number;
 }) {
+  const state = gameEngine.getState();
+  const isPlacing = state?.phase === 'ACTION_PREVIEW_BUILD';
+  const canProduce = gameEngine.canProduce(building.id);
+  const options = canProduce && !isPlacing ? gameEngine.getBuildOptions(building.id) : [];
+  const placingDef = isPlacing && state?.buildPreview
+    ? unitRegistry.get(state.buildPreview.definitionId)
+    : undefined;
+
+  const panelWidth = canProduce ? BUILD_PANEL_WIDTH : PANEL_WIDTH;
   const buildingScreenX = building.position.x * TILE_SIZE + TILE_SIZE / 2;
   const buildingScreenY = building.position.y * TILE_SIZE + TILE_SIZE / 2;
 
   const isRightSide = buildingScreenX < boardWidth / 2;
 
+  // While placing, keep the panel clear of the tiles next to the factory
+  const offset = isPlacing ? TILE_SIZE * 1.5 + 8 : PANEL_OFFSET;
+
   let panelLeft: number;
   if (isRightSide) {
-    panelLeft = buildingScreenX + PANEL_OFFSET;
+    panelLeft = buildingScreenX + offset;
   } else {
-    panelLeft = buildingScreenX - PANEL_WIDTH - PANEL_OFFSET;
+    panelLeft = buildingScreenX - panelWidth - offset;
   }
 
   const panelTop = buildingScreenY;
 
   const handleCancel = () => {
-    gameEngine.deselectBuilding();
+    if (isPlacing) {
+      gameEngine.cancelBuild();
+    } else {
+      gameEngine.deselectBuilding();
+    }
   };
 
   return (
     <div
-      className="action-panel"
+      className={`action-panel ${canProduce ? 'build-panel' : ''}`}
       style={{
         position: 'absolute',
         left: panelLeft,
         top: panelTop,
+        width: canProduce ? panelWidth : undefined,
         transform: 'translateY(-50%)',
       }}
     >
-      <button className="cancel-btn" onClick={handleCancel}>Cancel</button>
+      {isPlacing && placingDef && (
+        <div className="build-placing">
+          Place {placingDef.name}
+          <span className="build-hint">Click a highlighted tile</span>
+        </div>
+      )}
+      {options.length > 0 && <div className="build-title">Build unit</div>}
+      {options.map(({ definition, canBuild, reason }) => (
+        <button
+          key={definition.id}
+          className="build-option"
+          disabled={!canBuild}
+          title={reason ?? undefined}
+          onClick={() => gameEngine.startBuild(definition.id)}
+        >
+          <span className="build-name">{definition.name}</span>
+          <span className="build-cost">{definition.cost.toLocaleString()}</span>
+        </button>
+      ))}
+      {options.length > 0 && options.every(o => !o.canBuild) && options[0].reason && (
+        <div className="build-hint">{options.find(o => o.reason !== 'Not enough resources')?.reason ?? 'Not enough resources'}</div>
+      )}
+      <button className="cancel-btn" onClick={handleCancel}>{isPlacing ? 'Back' : 'Cancel'}</button>
     </div>
   );
 }
@@ -580,7 +732,7 @@ function renderActionPanel() {
   }
   
   // Building action panel
-  if (phase === 'BUILDING_SELECTED') {
+  if (phase === 'BUILDING_SELECTED' || phase === 'ACTION_PREVIEW_BUILD') {
     const selectedBuildingId = state.selectedBuildingId;
     if (!selectedBuildingId) return null;
 
