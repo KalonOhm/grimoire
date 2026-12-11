@@ -9,7 +9,10 @@
       "tire": 2,
       "fly": 1,
       "hover": 1,
+      "jump": 1,
       "mech": 1,
+      "titanic": 1,
+      "amphibious": 1,
       "naval": -1,
       "mount": 1
     },
@@ -27,7 +30,10 @@
       "tire": 4,
       "fly": 1,
       "hover": 1,
+      "jump": 1,
       "mech": 1,
+      "titanic": 1,
+      "amphibious": 3,
       "naval": -1,
       "mount": 3
     },
@@ -45,7 +51,10 @@
       "tire": -1,
       "fly": 1,
       "hover": 1,
+      "jump": 1,
       "mech": 1,
+      "titanic": 1,
+      "amphibious": -1,
       "naval": -1,
       "mount": -1
     },
@@ -63,7 +72,10 @@
       "tire": 1,
       "fly": 1,
       "hover": 1,
+      "jump": 1,
       "mech": 1,
+      "titanic": 1,
+      "amphibious": 1,
       "naval": -1,
       "mount": 1
     },
@@ -81,9 +93,33 @@
       "tire": -1,
       "fly": 1,
       "hover": 1,
-      "mech": 1,
+      "jump": 1,
+      "mech": 2,
+      "titanic": 1,
+      "amphibious": 1,
       "naval": 1,
-      "mount": 4
+      "mount": 3
+    },
+    "blocks_movement": false,
+    "can_capture": false,
+    "income_per_turn": 0
+  },
+  {
+    "id": "shallows",
+    "name": "Shallows",
+    "defense": -10,
+    "movement_cost": {
+      "foot": 2,
+      "tread": -1,
+      "tire": -1,
+      "fly": 1,
+      "hover": 1,
+      "jump": 1,
+      "mech": 1,
+      "titanic": 1,
+      "amphibious": 1,
+      "naval": 1,
+      "mount": 2
     },
     "blocks_movement": false,
     "can_capture": false,
@@ -99,7 +135,10 @@
       "tire": 1,
       "fly": 1,
       "hover": 1,
+      "jump": 1,
       "mech": 1,
+      "titanic": 1,
+      "amphibious": 1,
       "naval": -1,
       "mount": 1
     },
@@ -117,7 +156,10 @@
       "tire": -1,
       "fly": 1,
       "hover": 1,
+      "jump": 1,
       "mech": 1,
+      "titanic": 1,
+      "amphibious": -1,
       "naval": -1,
       "mount": -1
     },
@@ -126,8 +168,8 @@
     "income_per_turn": 0
   },
   {
-    "id": "water",
-    "name": "Water",
+    "id": "lake",
+    "name": "Lake",
     "defense": 0,
     "movement_cost": {
       "foot": -1,
@@ -135,11 +177,41 @@
       "tire": -1,
       "fly": 1,
       "hover": 1,
-      "mech": 1,
+      "jump": 1,
+      "mech": -1,
+      "titanic": 2,
+      "amphibious": 1,
       "naval": 1,
       "mount": -1
     },
-    "blocks_movement": true,
+    "blocks_movement": false,
+    "pass_only": [
+      "jump"
+    ],
+    "can_capture": false,
+    "income_per_turn": 0
+  },
+  {
+    "id": "abyssal",
+    "name": "Abyssal Depths",
+    "defense": 0,
+    "movement_cost": {
+      "foot": -1,
+      "tread": -1,
+      "tire": -1,
+      "fly": 1,
+      "hover": 1,
+      "jump": 1,
+      "mech": -1,
+      "titanic": -1,
+      "amphibious": -1,
+      "naval": 1,
+      "mount": -1
+    },
+    "blocks_movement": false,
+    "pass_only": [
+      "jump"
+    ],
     "can_capture": false,
     "income_per_turn": 0
   },
@@ -153,7 +225,10 @@
       "tire": -1,
       "fly": -1,
       "hover": -1,
+      "jump": -1,
       "mech": -1,
+      "titanic": -1,
+      "amphibious": -1,
       "naval": -1,
       "mount": -1
     },
@@ -171,7 +246,10 @@
       "tire": 4,
       "fly": 1,
       "hover": 1,
+      "jump": 1,
       "mech": 1,
+      "titanic": 1,
+      "amphibious": 3,
       "naval": -1,
       "mount": 3
     },
@@ -189,7 +267,10 @@
       "tire": 2,
       "fly": 1,
       "hover": 1,
+      "jump": 1,
       "mech": 1,
+      "titanic": 1,
+      "amphibious": 1,
       "naval": -1,
       "mount": 1
     },
@@ -207,7 +288,10 @@
       "tire": 1,
       "fly": 1,
       "hover": 1,
+      "jump": 1,
       "mech": 1,
+      "titanic": 1,
+      "amphibious": 1,
       "naval": -1,
       "mount": 1
     },

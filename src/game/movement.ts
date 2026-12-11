@@ -1,5 +1,13 @@
-import { Position, Unit, MovementType, UnitCategory, GameState } from './types';
+import { Position, Unit, UnitDefinition, MovementType, UnitCategory, GameState } from './types';
 import { terrainRegistry, unitRegistry } from './registry';
+import { getUnitSize, getFootprintTiles, footprintInBounds } from './footprint';
+
+/** Positions of every building ("x,y"), including ones a titanic unit is standing on */
+function buildingTileKeys(gameState: GameState): Set<string> {
+  const keys = new Set<string>();
+  for (const b of gameState.buildings.values()) keys.add(`${b.position.x},${b.position.y}`);
+  return keys;
+}
 
 interface PathNode {
   position: Position;
@@ -34,13 +42,49 @@ function positionKey(pos: Position): string {
   return `${pos.x},${pos.y}`;
 }
 
+/** Fly, hover and jump units move over buildings, and over (or through) enemy ground units */
+export function isAerialMoveType(moveType: MovementType): boolean {
+  return moveType === 'fly' || moveType === 'hover' || moveType === 'jump';
+}
+
+/**
+ * How many movement points a unit can actually spend this move:
+ * its base points, reduced if it's a damaged 'stepped' unit (vehicles),
+ * and never more than its remaining supply.
+ */
+export function getEffectiveMovePoints(unit: Unit, definition: UnitDefinition): number {
+  let points = definition.movement.points;
+
+  if (
+    definition.combat_model === 'stepped' &&
+    definition.damaged_threshold &&
+    definition.damaged_effects
+  ) {
+    // Same "damaged" test the combat code uses (getUnitEffectiveness)
+    const hpFraction = unit.currentHp / unit.maxHp;
+    if (hpFraction <= definition.damaged_threshold / 100) {
+      points += definition.damaged_effects.movement_modifier;
+    }
+  }
+
+  return Math.max(0, Math.min(points, unit.supply));
+}
+
 function canPassThrough(moverCategory: UnitCategory, moverMoveType: MovementType, targetCategory: UnitCategory, isFriendly: boolean): boolean {
+  // Aircraft only block enemies; anything can pass under/through a friendly aircraft
   if (targetCategory === 'aircraft') {
-    return false;
+    return isFriendly;
   }
   
   if (moverCategory === 'aircraft') {
     return true;
+  }
+
+  // Titanic walkers: smaller, nimbler units slip between their legs (either side);
+  // vehicles and monsters can't get past
+  if (targetCategory === 'titanic') {
+    return moverCategory === 'infantry' || moverCategory === 'mounted' ||
+      moverMoveType === 'hover' || moverMoveType === 'jump';
   }
   
   if (isFriendly) {
@@ -53,7 +97,8 @@ function canPassThrough(moverCategory: UnitCategory, moverMoveType: MovementType
     return true;
   }
   
-  if (moverMoveType === 'hover') {
+  // Jump packs and hovercraft pass over enemy ground units
+  if (moverMoveType === 'hover' || moverMoveType === 'jump') {
     return true;
   }
   
@@ -64,7 +109,7 @@ function canPassThrough(moverCategory: UnitCategory, moverMoveType: MovementType
   return false;
 }
 
-function getMovementCost(terrainId: string, moveType: MovementType): number | null {
+export function getMovementCost(terrainId: string, moveType: MovementType): number | null {
   const terrain = terrainRegistry.get(terrainId);
   if (!terrain) return null;
   if (terrain.blocks_movement) return null;
@@ -76,6 +121,130 @@ function getMovementCost(terrainId: string, moveType: MovementType): number | nu
   return cost;
 }
 
+/**
+ * Whether a unit with this movement type may finish its move on this terrain.
+ * Some terrain can be crossed but not stopped on (see TerrainType.pass_only).
+ */
+export function canEndMoveOn(terrainId: string, moveType: MovementType): boolean {
+  if (getMovementCost(terrainId, moveType) === null) return false;
+  const terrain = terrainRegistry.get(terrainId);
+  return !terrain?.pass_only?.includes(moveType);
+}
+
+// ============================================================================
+// FOOTPRINT (TITANIC) MOVEMENT
+// ============================================================================
+// Positions are the unit's top-left tile; moving one step shifts the whole 2x2
+// (and its centre vertex) by one tile. Each step enters two new tiles: both must
+// be terrain the unit can cross, and the step costs the more expensive of the two.
+// Titanic units step over other units and crash through buildings. They can
+// stop on buildings, but not where any covered tile holds another unit.
+
+function footprintNeighbors(pos: Position): Position[] {
+  return [
+    { x: pos.x + 1, y: pos.y },
+    { x: pos.x - 1, y: pos.y },
+    { x: pos.x, y: pos.y + 1 },
+    { x: pos.x, y: pos.y - 1 },
+  ];
+}
+
+/** Cost of moving a footprint one step, or null if the step is impossible */
+export function getFootprintStepCost(
+  from: Position,
+  to: Position,
+  size: number,
+  moveType: MovementType,
+  gameState: GameState
+): number | null {
+  if (!footprintInBounds(to, size, gameState)) return null;
+  const before = new Set(getFootprintTiles(from, size).map(positionKey));
+  let cost = 0;
+  for (const t of getFootprintTiles(to, size)) {
+    if (before.has(positionKey(t))) continue; // only newly entered tiles count
+    // Buildings and units can be stepped over (cost = the terrain underneath);
+    // canFootprintLand keeps the unit from stopping on other units
+    const tile = gameState.map[t.y][t.x];
+    const c = getMovementCost(tile.terrainId, moveType);
+    if (c === null) return null;
+    cost = Math.max(cost, c);
+  }
+  return cost;
+}
+
+/** Whether a footprint unit could finish its move with its top-left at pos */
+export function canFootprintLand(unit: Unit, pos: Position, gameState: GameState): boolean {
+  const definition = unitRegistry.get(unit.definitionId);
+  if (!definition) return false;
+  const size = getUnitSize(unit);
+  if (!footprintInBounds(pos, size, gameState)) return false;
+  return getFootprintTiles(pos, size).every(t => {
+    const tile = gameState.map[t.y][t.x];
+    // Empty, a building (titanic units can stand on them), or itself
+    const free = tile.content.type === 'empty' || tile.content.type === 'building' ||
+      (tile.content.type === 'unit' && tile.content.unitId === unit.instanceId);
+    return free && canEndMoveOn(tile.terrainId, definition.movement.type);
+  });
+}
+
+/** Cheapest cost (and route) to every footprint position within the unit's move */
+function searchFootprint(
+  unit: Unit,
+  gameState: GameState
+): Map<string, { pos: Position; cost: number; parent: string | null }> {
+  const result = new Map<string, { pos: Position; cost: number; parent: string | null }>();
+  const definition = unitRegistry.get(unit.definitionId);
+  if (!definition) return result;
+
+  const size = getUnitSize(unit);
+  const moveType = definition.movement.type;
+  const maxCost = getEffectiveMovePoints(unit, definition);
+
+  result.set(positionKey(unit.position), { pos: unit.position, cost: 0, parent: null });
+  const queue: Position[] = [unit.position];
+
+  // Small maps: a simple label-correcting search is plenty
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    const currentEntry = result.get(positionKey(current))!;
+    for (const next of footprintNeighbors(current)) {
+      const step = getFootprintStepCost(current, next, size, moveType, gameState);
+      if (step === null) continue;
+      const total = currentEntry.cost + step;
+      if (total > maxCost) continue;
+      const key = positionKey(next);
+      const existing = result.get(key);
+      if (!existing || total < existing.cost) {
+        result.set(key, { pos: next, cost: total, parent: positionKey(current) });
+        queue.push(next);
+      }
+    }
+  }
+  return result;
+}
+
+function footprintReachable(unit: Unit, gameState: GameState): Position[] {
+  const reachable: Position[] = [];
+  for (const entry of searchFootprint(unit, gameState).values()) {
+    if (entry.cost === 0) continue;
+    if (canFootprintLand(unit, entry.pos, gameState)) reachable.push(entry.pos);
+  }
+  return reachable;
+}
+
+function footprintPath(unit: Unit, to: Position, gameState: GameState): Position[] | null {
+  const search = searchFootprint(unit, gameState);
+  let key: string | null = positionKey(to);
+  if (!search.has(key)) return null;
+  const path: Position[] = [];
+  while (key) {
+    const entry: { pos: Position; parent: string | null } = search.get(key)!;
+    path.unshift(entry.pos);
+    key = entry.parent;
+  }
+  return path.slice(1); // exclude the start, like findPath
+}
+
 export function findPath(
   from: Position,
   to: Position,
@@ -85,10 +254,16 @@ export function findPath(
   const definition = unitRegistry.get(movingUnit.definitionId);
   if (!definition) return null;
 
+  if (getUnitSize(movingUnit) > 1) {
+    if (from.x !== movingUnit.position.x || from.y !== movingUnit.position.y) return null;
+    return footprintPath(movingUnit, to, gameState);
+  }
+
   const moveType = definition.movement.type;
-  const maxCost = definition.movement.points;
-  const isAerial = moveType === 'fly' || moveType === 'hover';
+  const maxCost = getEffectiveMovePoints(movingUnit, definition);
+  const isAerial = isAerialMoveType(moveType);
   const moverCategory = definition.category;
+  const buildings = buildingTileKeys(gameState);
 
   console.log('findPath:', { from, to, moveType, maxCost, isAerial });
 
@@ -144,7 +319,9 @@ export function findPath(
 
       const tile = gameState.map[neighbor.y][neighbor.x];
 
-      if (!isAerial && tile.content.type === 'unit' && tile.content.unitId !== movingUnit.instanceId) {
+      // Unit blocking applies to every mover (aircraft still block enemy fliers);
+      // canPassThrough holds the per-category rules
+      if (tile.content.type === 'unit' && tile.content.unitId !== movingUnit.instanceId) {
         const blockingUnit = gameState.units.get(tile.content.unitId);
         if (blockingUnit) {
           const targetDef = unitRegistry.get(blockingUnit.definitionId);
@@ -156,7 +333,10 @@ export function findPath(
             continue;
           }
           
-          if (!isFriendly) {
+          // Ground units can't path through enemies (only onto a target tile);
+          // fly/hover units pass over/through enemies canPassThrough allows,
+          // and anything allowed past a titanic unit may pass an enemy one
+          if (!isFriendly && !isAerial && targetCategory !== 'titanic') {
             if (neighbor.x !== to.x || neighbor.y !== to.y) {
               console.log('findPath blocking: enemy not target', { neighbor, to });
               continue;
@@ -165,8 +345,9 @@ export function findPath(
         }
       }
 
-      // Don't pass through buildings (fly/hover units can fly over)
-      if (tile.content.type === 'building' && !isAerial) {
+      // Don't pass through buildings (fly/hover units can fly over), including
+      // a building with a titanic unit standing on it
+      if (!isAerial && (tile.content.type === 'building' || buildings.has(positionKey(neighbor)))) {
         continue;
       }
 
@@ -216,10 +397,14 @@ export function getReachableTiles(
   const definition = unitRegistry.get(unit.definitionId);
   if (!definition) return [];
 
+  // Titanic units: reachable top-left positions of the whole footprint
+  if (getUnitSize(unit) > 1) return footprintReachable(unit, gameState);
+
   const moveType = definition.movement.type;
-  const maxCost = definition.movement.points;
-  const isAerial = moveType === 'fly' || moveType === 'hover';
+  const maxCost = getEffectiveMovePoints(unit, definition);
+  const isAerial = isAerialMoveType(moveType);
   const moverCategory = definition.category;
+  const buildings = buildingTileKeys(gameState);
 
   console.log('getReachableTiles:', { unitPos: unit.position, moveType, maxCost, isAerial });
 
@@ -237,9 +422,10 @@ export function getReachableTiles(
     const current = queue.shift()!;
 
     if (current.cost > 0) {
-      // Only empty tiles are valid destinations (buildings block movement)
+      // Only empty tiles the unit can stop on are valid destinations
+      // (buildings, units and pass-only terrain can be crossed but not landed on)
       const currentTile = gameState.map[current.pos.y][current.pos.x];
-      if (currentTile.content.type === 'empty') {
+      if (currentTile.content.type === 'empty' && canEndMoveOn(currentTile.terrainId, moveType)) {
         reachable.push(current.pos);
       }
     }
@@ -263,7 +449,7 @@ export function getReachableTiles(
 
       const tile = gameState.map[neighbor.y][neighbor.x];
 
-      if (!isAerial && tile.content.type === 'unit' && tile.content.unitId !== unit.instanceId) {
+      if (tile.content.type === 'unit' && tile.content.unitId !== unit.instanceId) {
         const blockingUnit = gameState.units.get(tile.content.unitId);
         if (blockingUnit) {
           const targetDef = unitRegistry.get(blockingUnit.definitionId);
@@ -276,8 +462,9 @@ export function getReachableTiles(
         }
       }
 
-      // Don't pass through buildings (fly/hover units can fly over)
-      if (tile.content.type === 'building' && !isAerial) {
+      // Don't pass through buildings (fly/hover units can fly over), including
+      // a building with a titanic unit standing on it
+      if (!isAerial && (tile.content.type === 'building' || buildings.has(positionKey(neighbor)))) {
         continue;
       }
 
@@ -308,8 +495,11 @@ export function getAdjacentBlockedTiles(
   const definition = unitRegistry.get(unit.definitionId);
   if (!definition) return [];
 
+  // Blocked-tile hints are for single-tile movers only
+  if (getUnitSize(unit) > 1) return [];
+
   const moveType = definition.movement.type;
-  const maxCost = definition.movement.points;
+  const maxCost = getEffectiveMovePoints(unit, definition);
 
   const reachableSet = new Set(reachableTiles.map(positionKey));
   const reachableCosts = new Map<string, number>();
@@ -372,6 +562,11 @@ export function getMovementCostTo(
   to: Position,
   gameState: GameState
 ): number | null {
+  if (getUnitSize(unit) > 1) {
+    const entry = searchFootprint(unit, gameState).get(positionKey(to));
+    return entry ? entry.cost : null;
+  }
+
   const path = findPath(unit.position, to, unit, gameState);
   if (!path) return null;
 

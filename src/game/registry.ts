@@ -86,11 +86,10 @@ export function validateUnitDefinition(def: UnitDefinition): string[] {
     }
   }
 
-  // Validate special weapon if present (optional, uses ammo)
+  // Validate special weapon if present (optional). Ammo use follows the
+  // weapon's own uses_ammo flag, so an ammo-free main weapon is allowed
+  // (e.g. a Knight Gallant's chainsword).
   if (def.weapons.special) {
-    if (!def.weapons.special.uses_ammo) {
-      errors.push(`Unit ${def.id}: special weapon must have uses_ammo set to true`);
-    }
     for (const [armor, damage] of Object.entries(def.weapons.special.damage_vs_armor)) {
       if (damage === -1) continue;
       if (typeof damage !== 'number' || damage < 0) {

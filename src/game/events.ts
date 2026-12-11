@@ -19,7 +19,9 @@ interface EventMap {
   UNIT_DESTROYED: { unitId: string };
   BUILDING_CAPTURED: { buildingId: string; newOwner: PlayerId; oldOwner?: PlayerId | null };
   UNIT_CAPTURING: { unitId: string; buildingId: string };
-  UNIT_CREATED: { unit: Unit };
+  UNIT_CREATED: { unit: Unit; buildingId?: string; cost?: number };
+  BUILD_PREVIEW_SHOWN: { buildingId: string; definitionId: string; spawnTiles: Position[] };
+  BUILD_PREVIEW_HIDDEN: { buildingId: string };
   TURN_START: { player: PlayerId; turn: number };
   TURN_END: { player: PlayerId };
   INCOME_RECEIVED: { player: PlayerId; amount: number };
@@ -28,6 +30,9 @@ interface EventMap {
   GAME_OVER: { winner: PlayerId };
   RESOURCES_CHANGED: { player: PlayerId; resources: number };
   UNIT_CONTESTED: { unitId: string; buildingId: string; enemiesCount: number };
+  UNIT_TRAMPLED: { unitId: string; victimId: string; damage: number; destroyed: boolean };
+  BUILDING_CRUSHED: { unitId: string; buildingId: string; damage: number; destroyed: boolean };
+  BUILDING_DESTROYED: { buildingId: string; position: Position };
   AMBUSHED: { unitId: string; position: Position };
   UI_ACTION_REQUESTED: { action: string; context: unknown };
   GAME_STATE_FULL_UPDATE: Record<string, unknown>;
