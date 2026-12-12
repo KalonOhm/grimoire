@@ -1,5 +1,62 @@
 # GrimWars TODO - Deferred Features
 
+## Roadmap: Hex Grid, Movement Rework & Size Classes (planned)
+Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it work first, make it pretty later - no animation, zoom or Phaser until the hex concept is proven.
+
+### Phase 0 - Extract `src/game/grid.ts` (still squares, no behaviour change)
+- [ ] Create `grid.ts`: `TILE_SIZE`, `positionKey`, `inBounds`, `neighbors`, `distance`, `positionsInRange`, `toPixel`, `fromPixel`, `nearestVertex`, plus the A* heuristic/tie-break
+- [ ] movement.ts: replace the 5 copied 4-direction neighbour arrays and local `manhattanDistance` with `grid.ts`
+- [ ] vision.ts: replace both dx/dy square loops with `positionsInRange`; drop its `manhattanDistance`
+- [ ] engine.ts: HQ-ownership distance (inline Manhattan), repair and factory-spawn adjacency go through `grid.ts`
+- [ ] One shared `positionKey` instead of the per-file copies
+- [ ] footprint.ts: footprints become a list of tile offsets from an anchor (still the 2x2); `footprintDistance` = min `distance()` over covered-tile pairs; `footprintInBounds` / `unitCovers` use the tile list
+- [ ] GameBoard.tsx and CombatPreviewPanel.tsx: all `x * TILE_SIZE` math goes through `toPixel` / `fromPixel` / `nearestVertex`; remove their local `TILE_SIZE` constants
+- [ ] Delete stale `src/phaser/` (square, predates Knights) and the unused `phaser` dependency
+- [ ] Check: `npm run typecheck`, then play The Crucible and Proving Grounds - move ranges, targets, fog, spawns, repairs and Knight movement must match before/after
+
+### Phase 1 - Tests
+- [ ] Add Vitest; unit tests for `grid.ts` (neighbours, distance, range, pixel round-trips). Carries over to the hex version, where odd/even row bugs are the classic mistake
+
+### Phase 2 - Movement rework (on squares, before the hex switch)
+- [ ] One Dijkstra search per unit selection (cost + parent per tile) drives both the reachable highlight and the default path; replaces separate `findPath` / `getReachableTiles` → fixes the preview vs pathing mismatch (Known Issues)
+- [ ] Plan on what the player knows: hidden enemies count as empty ground (removes the fog info leak where paths detour around unseen units)
+- [ ] Cursor-trail path: entering a tile already on the path trims back to it; an adjacent affordable tile is appended; otherwise cheapest path from the current end (keeping the prefix), falling back to cheapest from the unit. Path survives the cursor briefly leaving the highlight. Click-without-drag still gives the cheapest path
+- [ ] Engine validates the submitted path (adjacent steps, within budget, legal on known info) and walks exactly that path
+- [ ] Charge supply only for steps actually taken → fixes ambush overcharge (Known Issues)
+- [ ] Ambush = a step that `canPassThrough` forbids on the real board (not "any hidden enemy") → fixes aircraft ambush (Known Issues): flyers only stopped by hidden enemy aircraft, jump/hover pass over ground enemies
+- [ ] Same trail logic for footprint units (adjacent anchor positions)
+
+### Phase 3 - Hex math
+- [ ] Switch `grid.ts` to pointy-top hexes, odd rows offset. `Position {x, y}` stays offset (col, row) everywhere so `map[y][x]` and the map JSON format don't change; convert to cube coords only inside `grid.ts`
+- [ ] Per-map `gridType: "square" | "hex"` so square maps keep working for comparison
+
+### Phase 4 - Hex board in SVG (React)
+- [ ] Tiles as SVG `<polygon>`s; reachable / blocked / attack / spawn / titan-zone overlays as polygon fills
+- [ ] Unit tokens, path dots and menus positioned via `toPixel`; mouse picking via SVG hit-testing
+- [ ] Vertex snapping for tri-hex units
+
+### Phase 5 - Size classes & footprints
+- [ ] Split today's `titanic` bundle: `footprint` (`single` / `trihex` / `flower`), `movement.type` (rename `titanic` → `titanic_walker`), `category`, and `keywords`
+- [ ] `titanic` keyword: can't hide in forest/ruins, fully revealed if any covered hex is seen, crushes buildings, infantry/mounted/jump/hover pass through
+- [ ] `strides` keyword (walkers): steps over units and tramples them
+- [ ] Tri-hex (Questoris/Gallant-class): occupies the 3 hexes around a vertex, moves vertex to vertex, each step enters 1 new hex; needs its own movement-point scale
+- [ ] Flower (Titan-class): centre hex + ring of 6, moves by centre hex, each step enters 3 new hexes and costs the worst of them; needs bigger maps
+- [ ] Armigers as `single` footprint, `mech` movement, no titanic keyword
+- [ ] Baneblade-type: `trihex`, `tread`, `titanic` but not `strides` - decide how a 3-hex non-strider pushes past units (suggested: can't enter enemy-held hexes, friendly infantry can pass)
+- [ ] One test flower unit
+
+### Phase 6 - Hex test map & balance
+- [ ] One small hex test map (Proving Grounds sized) for movement, ranges and Knights
+- [ ] Balance pass: hex areas are ~50% larger than square diamonds at the same radius - trim movement points, ranges, vision (mountain +3 bonus especially)
+- [ ] Re-author The Crucible for hexes later, once the concept feels right (auto-converted maps look sheared)
+- [ ] Explore hex tactics: zone of control, flanking/support bonuses
+
+### Standalone systemic fixes (any time, independent of the phases)
+- [ ] One `getBaseDamage(weapon, armor)` replacing the 5 copied `damage_vs_armor` lookups (combat.ts 117/142/187/381, engine.ts 1493), then armor-class fallbacks (`titanic → heavy_vehicle`, `heavy_aircraft → aircraft`) → unblocks the aircraft split and titanic armor class without touching every weapon
+- [ ] Production tags: units declare `production_tags` + faction, building types declare which tags they build; build list = matching units → fixes build-list limits, factory types per class, and removes the hard-coded "Too large for a factory" check (engine.ts `getBuildOptions`)
+- [ ] Pure `simulateAttack(state, attacker, target)` returning main hit, retaliation and sweep hits; preview displays it, execution applies it → fixes missing sweep preview; also what an AI opponent needs
+- [ ] Air-only terrain is just data: give the terrain a `fly` cost and list `fly` in `pass_only`
+
 ## Unit Fixes
 - [x] Add per-unit supply values (fuel for moving, ammo for heavy weapons) - supply/ammo in unit JSON, movement consumes supply, air units burn 2/turn
 - [x] add resupply - all units adjacent to any friendly building at turn start (free supply + ammo refill)
@@ -12,13 +69,13 @@
 ## Building Fixes
 - [x] make 1 factory for each player already under their control. Maps can now set `"owner"` per building; Proving Grounds (test_range.json) starts each side with a factory. (The Crucible's factories are still all neutral.)
 - [x] add unit production from factories - select an owned factory, pick a unit, place it on an empty adjacent tile. One unit per factory per turn; new units can't move or act until next turn.
-- [ ] limit build lists per faction / building type (factories currently offer every unit in the registry, including aircraft)
+- [ ] limit build lists per faction / building type (factories currently offer every unit in the registry, including aircraft) → Roadmap: production tags
 - [x] building income at turn start (factory 500, plus HQ/city)
 - [ ] add additional neutral resource income buildings around the map.
 
 ## Movement & Action Menu
 - [x] Grey out occupied/invalid tiles in movement preview (buildings, other units)
-- [ ] Add keyboard/controller controls (keyboard handling broken under Phaser 4 - see TODO in src/phaser/GameScene.ts)
+- [ ] Add keyboard/controller controls in the React board (the old Phaser 4 keyboard issue goes away with `src/phaser/`). Arrow keys moving the cursor fit the cursor-trail path from Roadmap Phase 2
 
 ## Keyboard Controls (Known Issue)
 - [ ] ~~consider controller controls, selection reticle that snaps to grid, buttons to select, buttons to cancel and to end turn~~
@@ -33,7 +90,7 @@
 
 ## Combat / Armor
 - [x] Stormtalon Gunship armor set to "aircraft" (was medium_vehicle, so ground weapons could hit it). Currently only the Predator Autocannon and Stormtalon weapons can damage aircraft.
-- [ ] Split the single "aircraft" armor class into several (e.g. light_aircraft / heavy_aircraft) - a Stormtalon is likely better armored than lighter flyers. Every weapon's damage_vs_armor table will need the new keys.
+- [ ] Split the single "aircraft" armor class into several (e.g. light_aircraft / heavy_aircraft) - a Stormtalon is likely better armored than lighter flyers. Every weapon's damage_vs_armor table will need the new keys. → Roadmap: armor-class fallbacks remove that need
 
 ## Titanic Units (Knights)
 - [x] 2x2 footprint: position is the top-left tile, moves by its centre vertex (UI snaps the cursor to tile corners)
@@ -53,13 +110,13 @@
 - [x] Sweep weapons (`"sweep": true`): an active attack also hits every other enemy ground unit at range 1 (no retaliation from the extras)
 - [x] Knight Questoris (ranged: battle cannon 2-4, weak sweeping stomp for melee retaliation) and Knight Gallant (melee: sweeping Reaper Chainsword, weak 1-3 missile pod that can hit aircraft)
 - [x] Weapon ammo now follows each weapon's `uses_ammo` flag (lets the Gallant's chainsword be ammo-free). No change for existing units.
-- [ ] Knights use `heavy_vehicle` armor for now - add a `titanic` / super-heavy armor class (every weapon's damage table needs the new key)
-- [ ] Factories refuse Knights ("Too large for a factory") - needs a titanic production building or deep-strike/drop mechanic
-- [ ] Combat preview doesn't show sweep splash damage on the other adjacent enemies yet
+- [ ] Knights use `heavy_vehicle` armor for now - add a `titanic` / super-heavy armor class (every weapon's damage table needs the new key) → Roadmap: armor-class fallbacks
+- [ ] Factories refuse Knights ("Too large for a factory") - needs a titanic production building or deep-strike/drop mechanic → Roadmap: production tags
+- [ ] Combat preview doesn't show sweep splash damage on the other adjacent enemies yet → Roadmap: `simulateAttack`
 - [ ] Knights can't capture or contest buildings (can_capture false) - confirm that's intended
 
 ## Loadouts, Variants & Veterancy (planning)
-- [ ] Separate factory types per unit class (ties into "limit build lists per faction / building type" above)
+- [ ] Separate factory types per unit class (ties into "limit build lists per faction / building type" above) → Roadmap: production tags
 - [ ] Unit variants as separate definitions, e.g. Predator Annihilator (lascannons, strong vs heavy armor) vs Predator Destructor (autocannon, all-round)
 - [ ] Customisable loadouts at build time for some units (e.g. Knights choosing weapons)
 - [ ] Field upgrade actions: build or swap secondaries on a unit already deployed (e.g. add lascannon sponsons to a Predator)
@@ -69,7 +126,7 @@
 - [ ] Add faction/Strategem system (Warhammer 40k CO powers)
 
 ## Advanced Terrain
-- [ ] Passable-for-air terrain (fly OVER, can't land)
+- [ ] Passable-for-air terrain (fly OVER, can't land) - already supported by `pass_only`, just needs a terrain entry
 - [x] Water tiers: shallows (blocks tread/tire; foot, mech, titanic wade), river (like shallows but mech 2, mount 3), lake (old "water"; titanic wade at 2, amphibious/hover/fly/naval OK), abyssal (only hover, fly, naval)
 - [x] New movement types: `jump` (jump packs - Assault Jump Squad), `titanic` (Knights etc.), `amphibious` (amphibious vehicles). `hover` is now for hovercraft/skimmers that can hold position over abyssal water.
 - [x] `pass_only` terrain field: movement types that can cross a tile but not end there. Jump packs can cross lake/abyssal but must land on solid ground or shallows.
@@ -90,10 +147,10 @@
 - [x] Damaged stepped units (vehicles) now lose movement per `damaged_effects.movement_modifier`
 - [x] Move preview now capped by remaining supply (previously showed tiles the unit couldn't afford, and clicking them did nothing)
 - [x] Water no longer blocks flyers: `blocks_movement` set false so per-type costs apply (fly/hover/naval 1, mech changed to -1 so walkers don't wade through deep water)
-- [ ] Ambush stop: unit is charged supply for the whole planned path even when an ambush stops it early. Should only pay for the steps actually taken.
+- [ ] Ambush stop: unit is charged supply for the whole planned path even when an ambush stops it early. Should only pay for the steps actually taken. → Roadmap Phase 2
 - [x] Ambush stop: unit used to snap back to its start if the stop tile held a friendly it passed through. It now lands on the last tile on the path it could legally stop on (empty, not a building, not pass-only terrain).
-- [ ] Ambush for aircraft: flyers are stopped by hidden enemy ground units they fly over. Aircraft should only be ambushed by hidden enemy aircraft (and maybe hover by hidden anything).
-- [ ] Move preview vs pathing mismatch: in getReachableTiles, vehicles can path through enemy infantry (canPassThrough allows it), but findPath blocks all enemies for ground units, so some highlighted tiles may fail to move. Decide whether vehicles should push through enemy infantry and make both agree.
+- [ ] Ambush for aircraft: flyers are stopped by hidden enemy ground units they fly over. Aircraft should only be ambushed by hidden enemy aircraft (and maybe hover by hidden anything). → Roadmap Phase 2: ambush = step forbidden by `canPassThrough` on the real board
+- [ ] Move preview vs pathing mismatch: in getReachableTiles, vehicles can path through enemy infantry (canPassThrough allows it), but findPath blocks all enemies for ground units, so some highlighted tiles may fail to move. Decide whether vehicles should push through enemy infantry and make both agree. → Roadmap Phase 2: one search drives both
 - [x] Stormtalon Gunship used movement type "air" (left over from before air/fly were merged), so it couldn't move or be built - changed to "fly"
 - [x] Verify combat calculations still work
 - [x] Whirlwind fire_after_move - fixed to check each weapon individually

@@ -7,7 +7,7 @@ GrimWars: Dark Future is a turn-based tactical strategy game inspired by Advance
 ## Technology Stack
 
 - **Frontend**: React 18 + TypeScript
-- **Game Engine**: Phaser 4.0 (Caladan)
+- **Rendering**: React DOM (`GameBoard.tsx`); an SVG hex board is planned. Phaser 4 is deferred - see "Planned Direction → Rendering"
 - **Bundler**: Vite 5
 - **Distribution**: Browser-based (shareable link)
 
@@ -186,6 +186,74 @@ interface UnitDefinition {
 - Aircraft may move over all except enemy aircraft
 - Fly/hover can fly over buildings
 
+> Planned replacement: one fog-aware Dijkstra search per selection plus player-drawn paths. See "Planned Direction → Movement".
+
+## Planned Direction
+
+Agreed in planning; not yet implemented. The step-by-step checklist is in TODO.md → "Roadmap". Guiding rule: make it work first, make it better later. Prove the hex concept with simple visuals before investing in animation, zoom or a new renderer.
+
+### Hex Grid
+
+- **Pointy-top hexes, odd rows offset.** Each terrain row in the map JSON stays a visual row, so maps remain readable in a text editor.
+- **`Position {x, y}` stays offset coordinates (column, row)** in map data and game state, so `map[y][x]`, `positionKey` and the map JSON format are unchanged. Cube/axial coordinates are used only inside `src/game/grid.ts` for distance, ranges and lines.
+- **All grid-shape knowledge lives in `grid.ts`**: neighbours, distance, positions in range, pixel conversion, vertex snapping. Nothing else hard-codes `x ± 1` or Manhattan distance. This is extracted first while still on squares (no behaviour change), then the internals switch to hexes.
+- **Per-map `gridType`** (`square` | `hex`) during the transition, so the existing square maps stay playable for comparison.
+- **Balance impact:** at the same radius a hex area is ~50% larger than a square diamond (3N²+3N+1 vs 2N²+2N+1), diagonals stop being expensive, and units have 6 neighbours. Expect to trim movement points, ranges and vision. Surrounds, sweep and adjacency effects get stronger.
+- **Tactical hooks hexes make practical:** zone of control and flanking/support bonuses.
+- Existing maps are re-authored rather than auto-converted (offset rows shear them).
+
+### Unit Size Classes
+
+Today `titanic` is one word doing three jobs: category (blocking), movement type (terrain costs) and footprint (2x2). It is split into separate fields:
+
+| Field | Values | Controls |
+|---|---|---|
+| `footprint` | `single` / `trihex` / `flower` | Shape, stepping, hexes occupied |
+| `movement.type` | existing types; `titanic` → `titanic_walker` | Terrain costs |
+| `category` | infantry / mounted / vehicle / monster / aircraft | Base blocking rules |
+| `keywords` | e.g. `titanic`, `strides` | Rules that currently hang off "titanic" |
+
+- **`titanic` keyword**: can't hide in forest/ruins, fully revealed if any covered hex is visible, crushes buildings, infantry/mounted/jump/hover pass through it.
+- **`strides` keyword** (walkers only): steps over units and tramples them.
+- **Tri-hex**: the 3 hexes around a shared vertex. Moves vertex to vertex (the hex version of today's centre-vertex movement). Each step enters 1 new hex. Vertex steps are short, so tri-hex units use their own movement-point scale.
+- **Flower**: centre hex plus its ring of 6. Moves by the centre hex. Each step enters 3 new hexes and costs the worst of them. Needs larger maps.
+- Range (nearest covered hex), terrain defence (worst covered hex) and fog reveal (any covered hex) already work for any shape that is a list of hexes.
+
+| Example unit | Footprint | Movement | Keywords |
+|---|---|---|---|
+| Knight Armiger | single | `mech` | - |
+| Knight Questoris / Gallant | trihex | `titanic_walker` | titanic, strides |
+| Baneblade | trihex | `tread` | titanic |
+| Warlord-class Titan | flower | `titanic_walker` | titanic, strides |
+
+Open question: how a 3-hex non-strider (Baneblade) gets past units. Suggested starting point: it can't enter enemy-held hexes, and friendly infantry can pass through it.
+
+### Movement
+
+Problems with the current system: the hover path is recomputed as a fresh shortest path on every mouse move (the player can't choose a route), the move charges supply along a recomputed path rather than the walked one, and pathing reads the real board, so it detours around hidden enemies (a fog information leak) and the highlight and pathfinder disagree on blocking.
+
+- **One search per selection**: a Dijkstra flood from the selected unit records cost and parent for every reachable tile. The highlight and the default path come from the same search and the same rules.
+- **Plans use player knowledge**: hidden enemies are treated as empty ground.
+- **Cursor-trail paths**: the path follows the cursor. Re-entering a hex on the path trims back to it; an adjacent affordable hex is appended; otherwise the cheapest path from the current end (keeping the prefix) is used, falling back to the cheapest path from the unit. A plain click still gives the cheapest path.
+- **The engine validates and walks exactly the submitted path** (adjacent steps, within budget, legal on known information), so a future AI or network opponent can't submit an illegal path.
+- **Ambush = a step that `canPassThrough` forbids on the real board.** One rule set serves planning (known board) and execution (real board). As a consequence, aircraft are only ambushed by hidden enemy aircraft, and jump/hover units pass over hidden ground units. Supply is charged only for steps actually taken.
+- Footprint units use the same trail logic over anchor positions (adjacent vertex for tri-hex, adjacent centre hex for flower).
+
+### Rendering
+
+- **Stay with React; draw the hex board as SVG** (`<polygon>` tiles and overlays, SVG hit-testing for picking). Unit tokens, path dots and menus are positioned through `grid.ts`'s `toPixel`.
+- **Phaser is deferred, not rejected.** It would bring camera pan/zoom, hex tilemaps from the Tiled editor, tweens/particles, sprite atlases, audio and gamepad input. It costs a React/canvas split (menus anchored to tiles need camera-aware positioning) and a rewrite of `GameBoard.tsx`'s rendering. Because the engine is renderer-agnostic and broadcasts through the EventBus, adding a Phaser board later only replaces the board component. If revisited, start with a throwaway proof of concept: Phaser 4's API differs from the Phaser 3 most tutorials cover.
+- The stale square `src/phaser/GameScene.ts` is removed rather than ported.
+
+### Systemic Data Fixes
+
+These replace special cases or copied rules with one mechanism each:
+
+- **Armor-class fallbacks**: each armor class may name a parent (`titanic → heavy_vehicle`, `heavy_aircraft → aircraft`). A weapon with no entry for a class uses its parent's value, so adding a class doesn't mean editing every weapon. Requires consolidating the copied `damage_vs_armor` lookups into one `getBaseDamage(weapon, armor)` first.
+- **Production tags**: units declare `production_tags` and a faction; building types declare which tags they produce. A building's build list is the active faction's units with matching tags. This replaces "every unit in the registry" and the hard-coded "too large for a factory" check, and makes titan production a data entry.
+- **`simulateAttack(state, attacker, target)`**: a pure function returning every effect of an attack (main hit, retaliation, sweep hits). The combat preview displays it and attack execution applies it, so the preview can't drift from the real result. AI opponents use the same function to evaluate attacks.
+- **Air-only terrain** needs no new mechanism: a terrain with a `fly` movement cost and `fly` in `pass_only`.
+
 ## MVP Features (Completed)
 
 1. Tile grid rendering
@@ -213,6 +281,7 @@ interface UnitDefinition {
 - Phaser 4.0 framework code exists in `src/phaser/` but is not currently wired up
 - The `createGameConfig` in `src/phaser/config.ts` is never called
 - GameScene event listeners are registered but never triggered
+- Scheduled for removal in Roadmap Phase 0 (it is square and predates Knights); see "Planned Direction → Rendering"
 
 ### Priority Guidance
 
