@@ -5,10 +5,10 @@ import { unitRegistry } from '../game/registry';
 import { gameEngine } from '../game/engine';
 import { getAllValidTargetsInRange } from '../game/combat';
 import { isUnitVisible } from '../game/vision';
-import { getUnitSize, unitCovers, isUnitAdjacentToBuilding } from '../game/footprint';
+import { getUnitSize, getFootprintTiles, footprintCenter, unitCovers, isUnitAdjacentToBuilding } from '../game/footprint';
+import { TILE_SIZE, boardPixelSize, gridSizeOf, nearestVertex, positionKey, toPixel } from '../game/grid';
 import './GameBoard.css';
 
-const TILE_SIZE = 64;
 const PANEL_WIDTH = 120;
 const PANEL_OFFSET = 40;
 
@@ -137,7 +137,8 @@ function selectedTitanic(s: GameState | null): Unit | null {
 
 export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: GameBoardProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  // Titanic units move by their centre vertex: track the tile corner nearest the cursor
+  // Titanic units move by their centre vertex: track the tile corner nearest the
+  // cursor, stored as the anchor of the footprint centred on it (see nearestVertex)
   const [hoveredVertex, setHoveredVertex] = useState<Position | null>(null);
   const hoveredVertexRef = useRef<Position | null>(null);
   
@@ -196,11 +197,10 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
 
       case 'ACTION_PREVIEW_MOVE': {
         const movePreview = freshState.movePreview;
-        // Titanic units: the destination is the hovered vertex (top-left = vertex - 1)
+        // Titanic units: the destination is the footprint centred on the hovered vertex
         let destination = position;
         if (selectedTitanic(freshState)) {
-          const v = hoveredVertexRef.current;
-          destination = v ? { x: v.x - 1, y: v.y - 1 } : { x: -1, y: -1 };
+          destination = hoveredVertexRef.current ?? { x: -1, y: -1 };
         }
         if (movePreview && movePreview.reachableTiles.some(t => t.x === destination.x && t.y === destination.y)) {
           gameEngine.selectMoveDestination(destination);
@@ -257,21 +257,18 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
       return;
     }
     const rect = e.currentTarget.getBoundingClientRect();
-    const v = {
-      x: Math.round((e.clientX - rect.left) / TILE_SIZE),
-      y: Math.round((e.clientY - rect.top) / TILE_SIZE),
-    };
+    const v = nearestVertex({ x: e.clientX - rect.left, y: e.clientY - rect.top });
     const prev = hoveredVertexRef.current;
     if (prev && prev.x === v.x && prev.y === v.y) return;
     hoveredVertexRef.current = v;
     setHoveredVertex(v);
-    gameEngine.updateHoverPath({ x: v.x - 1, y: v.y - 1 });
+    gameEngine.updateHoverPath(v);
   }, []);
 
-  const mapHeight = state.map.length;
-  const mapWidth = state.map[0]?.length || 0;
+  const boardSize = boardPixelSize(gridSizeOf(state.map));
 
   const movingTitanic = state.phase === 'ACTION_PREVIEW_MOVE' ? selectedTitanic(state) : null;
+  const movingSize = movingTitanic ? getUnitSize(movingTitanic) : 1;
 
   const isReachableTile = (x: number, y: number) => {
     if (movingTitanic) return false; // titanic destinations are shown as vertices instead
@@ -282,12 +279,12 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
   const titanZone = new Set<string>();
   if (movingTitanic && state.movePreview) {
     for (const r of state.movePreview.reachableTiles) {
-      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) titanZone.add(`${r.x + dx},${r.y + dy}`);
+      for (const t of getFootprintTiles(r, movingSize)) titanZone.add(positionKey(t));
     }
   }
-  const ghostTopLeft = movingTitanic && hoveredVertex &&
-    state.movePreview?.reachableTiles.some(t => t.x === hoveredVertex.x - 1 && t.y === hoveredVertex.y - 1)
-    ? { x: hoveredVertex.x - 1, y: hoveredVertex.y - 1 }
+  const ghostCenter = movingTitanic && hoveredVertex &&
+    state.movePreview?.reachableTiles.some(t => t.x === hoveredVertex.x && t.y === hoveredVertex.y)
+    ? footprintCenter(hoveredVertex, movingSize)
     : null;
 
   const isSpawnTile = (x: number, y: number) => {
@@ -334,8 +331,8 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
       <div 
         className="game-board"
         style={{
-          width: mapWidth * TILE_SIZE,
-          height: mapHeight * TILE_SIZE,
+          width: boardSize.width,
+          height: boardSize.height,
         }}
         onMouseMove={handleBoardMouseMove}
       >
@@ -356,11 +353,13 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
             const isBuildingSelected = isSelectedBuilding(x, y);
             const isBlocked = isBlockedTile(x, y);
 const isBlockedEnemy = isBlockedByEnemy(x, y);
-            const isFogged = state.fogOfWar && !state.visibleTiles.has(`${x},${y}`);
+            const isFogged = state.fogOfWar && !state.visibleTiles.has(positionKey(tile));
+
+            const center = toPixel(tile);
 
             let tileClass = 'tile';
             if (isReachable) tileClass += ' tile-reachable';
-            if (titanZone.has(`${x},${y}`)) tileClass += ' tile-titan-zone';
+            if (titanZone.has(positionKey(tile))) tileClass += ' tile-titan-zone';
             if (isSpawnTile(x, y)) tileClass += ' tile-spawn';
             if (isTarget) tileClass += ' tile-attack-target';
             if (isUnitSelected) tileClass += ' tile-unit-selected';
@@ -372,8 +371,8 @@ const isBlockedEnemy = isBlockedByEnemy(x, y);
                 key={`${x}-${y}`}
                 className={tileClass}
                 style={{
-                  left: x * TILE_SIZE,
-                  top: y * TILE_SIZE,
+                  left: center.x - TILE_SIZE / 2,
+                  top: center.y - TILE_SIZE / 2,
                   width: TILE_SIZE,
                   height: TILE_SIZE,
                   backgroundColor: terrainColor,
@@ -415,6 +414,7 @@ const isBlockedEnemy = isBlockedByEnemy(x, y);
           
           const letter = definition.label ?? definition.name.charAt(0).toUpperCase();
           const size = getUnitSize(unit);
+          const center = footprintCenter(unit.position, size);
           const hpValue = Math.max(1, Math.round((unit.currentHp / unit.maxHp) * 10));
           const isCapturing = (unit as any).capturingBuildingId;
 
@@ -425,8 +425,8 @@ const isBlockedEnemy = isBlockedByEnemy(x, y);
               className={`unit ${size > 1 ? 'unit-titanic' : ''} ${isSpent ? 'unit-spent' : ''} ${isCapturing ? 'unit-capturing' : ''}`}
               style={{
                 // Centre of the footprint (the centre vertex for a 2x2 unit)
-                left: unit.position.x * TILE_SIZE + (size * TILE_SIZE) / 2,
-                top: unit.position.y * TILE_SIZE + (size * TILE_SIZE) / 2,
+                left: center.x,
+                top: center.y,
                 ...(size > 1 ? { width: size * TILE_SIZE - 16, height: size * TILE_SIZE - 16 } : {}),
                 backgroundColor: colors.bg,
                 borderColor: colors.border,
@@ -439,45 +439,51 @@ const isBlockedEnemy = isBlockedByEnemy(x, y);
           );
         })}
 
-        {movingTitanic && state.movePreview?.reachableTiles.map(r => (
-          <div
-            key={`vertex-${r.x}-${r.y}`}
-            className="titan-vertex"
-            style={{ left: (r.x + 1) * TILE_SIZE, top: (r.y + 1) * TILE_SIZE }}
-          />
-        ))}
+        {movingTitanic && state.movePreview?.reachableTiles.map(r => {
+          const center = footprintCenter(r, movingSize);
+          return (
+            <div
+              key={`vertex-${r.x}-${r.y}`}
+              className="titan-vertex"
+              style={{ left: center.x, top: center.y }}
+            />
+          );
+        })}
 
-        {ghostTopLeft && (
+        {ghostCenter && (
           <div
             className="titan-ghost"
             style={{
-              left: ghostTopLeft.x * TILE_SIZE,
-              top: ghostTopLeft.y * TILE_SIZE,
-              width: 2 * TILE_SIZE,
-              height: 2 * TILE_SIZE,
+              left: ghostCenter.x - (movingSize * TILE_SIZE) / 2,
+              top: ghostCenter.y - (movingSize * TILE_SIZE) / 2,
+              width: movingSize * TILE_SIZE,
+              height: movingSize * TILE_SIZE,
             }}
           />
         )}
 
-        {state.movePreview?.hoverPath && state.movePreview.hoverPath.map((pos, idx) => (
-          <div
-            key={`path-${idx}`}
-            className="hover-path-dot"
-            style={{
-              // Titanic paths are top-left positions: draw at the centre vertex
-              left: movingTitanic ? (pos.x + 1) * TILE_SIZE : pos.x * TILE_SIZE + TILE_SIZE / 2,
-              top: movingTitanic ? (pos.y + 1) * TILE_SIZE : pos.y * TILE_SIZE + TILE_SIZE / 2,
-              width: 12,
-              height: 12,
-              backgroundColor: 'rgba(255, 255, 255, 0.7)',
-              borderRadius: '50%',
-              position: 'absolute',
-              transform: 'translate(-50%, -50%)',
-              pointerEvents: 'none',
-              zIndex: 10,
-            }}
-          />
-        ))}
+        {state.movePreview?.hoverPath && state.movePreview.hoverPath.map((pos, idx) => {
+          // Titanic paths are anchor positions: draw at the centre vertex
+          const center = footprintCenter(pos, movingSize);
+          return (
+            <div
+              key={`path-${idx}`}
+              className="hover-path-dot"
+              style={{
+                left: center.x,
+                top: center.y,
+                width: 12,
+                height: 12,
+                backgroundColor: 'rgba(255, 255, 255, 0.7)',
+                borderRadius: '50%',
+                position: 'absolute',
+                transform: 'translate(-50%, -50%)',
+                pointerEvents: 'none',
+                zIndex: 10,
+              }}
+            />
+          );
+        })}
 
         {renderActionPanel()}
       </div>
@@ -522,8 +528,7 @@ function ActionPanel({
   const canCapture = gameEngine.canCapture();
   const canContest = gameEngine.canContest();
 
-  const unitScreenX = unit.position.x * TILE_SIZE + TILE_SIZE / 2;
-  const unitScreenY = unit.position.y * TILE_SIZE + TILE_SIZE / 2;
+  const { x: unitScreenX, y: unitScreenY } = toPixel(unit.position);
 
   const isRightSide = unitScreenX < boardWidth / 2;
 
@@ -650,8 +655,7 @@ function BuildingActionPanel({
     : undefined;
 
   const panelWidth = canProduce ? BUILD_PANEL_WIDTH : PANEL_WIDTH;
-  const buildingScreenX = building.position.x * TILE_SIZE + TILE_SIZE / 2;
-  const buildingScreenY = building.position.y * TILE_SIZE + TILE_SIZE / 2;
+  const { x: buildingScreenX, y: buildingScreenY } = toPixel(building.position);
 
   const isRightSide = buildingScreenX < boardWidth / 2;
 
@@ -727,7 +731,7 @@ function renderActionPanel() {
     const unit = state.units.get(selectedUnitId);
     if (!unit || unit.hasActed) return null;
 
-    const boardWidth = (state.map[0]?.length || 0) * TILE_SIZE;
+    const boardWidth = boardPixelSize(gridSizeOf(state.map)).width;
     return <ActionPanel unit={unit} boardWidth={boardWidth} />;
   }
   
@@ -739,7 +743,7 @@ function renderActionPanel() {
     const building = state.buildings.get(selectedBuildingId);
     if (!building) return null;
 
-    const boardWidth = (state.map[0]?.length || 0) * TILE_SIZE;
+    const boardWidth = boardPixelSize(gridSizeOf(state.map)).width;
     return <BuildingActionPanel building={building} boardWidth={boardWidth} />;
   }
 

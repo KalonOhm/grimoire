@@ -31,14 +31,15 @@ src/
 │   ├── types.ts    # Core type definitions
 │   ├── events.ts   # EventBus and event types
 │   ├── registry.ts # Data registries
+│   ├── grid.ts     # Grid shape: neighbours, distance, ranges, pixel conversion
+│   ├── footprint.ts # Tiles covered by multi-tile units
+│   ├── vision.ts   # Fog of war
 │   ├── movement.ts # Pathfinding and movement
 │   ├── combat.ts   # Combat resolution
 │   ├── engine.ts   # Game engine and state machine
 │   └── loader.ts   # Data file loading
-├── phaser/         # Phaser-specific rendering
-│   ├── GameScene.ts
-│   └── config.ts
 ├── components/     # React UI components
+│   ├── GameBoard.tsx
 │   ├── GameUI.tsx
 │   └── useGameEvent.ts
 └── App.tsx        # Main React entry
@@ -183,6 +184,7 @@ interface UnitDefinition {
 - Ground units can pass through friendly units (infantry, mounted)
 - Hover units can path through enemies
 - Vehicle/monster cannot pass through each other
+- Enemy ground units block all ground units, including vehicles and monsters (exceptions: jump/hover units, and infantry/mounted passing a Knight). Knights step over everything
 - Aircraft may move over all except enemy aircraft
 - Fly/hover can fly over buildings
 
@@ -190,13 +192,13 @@ interface UnitDefinition {
 
 ## Planned Direction
 
-Agreed in planning; not yet implemented. The step-by-step checklist is in TODO.md → "Roadmap". Guiding rule: make it work first, make it better later. Prove the hex concept with simple visuals before investing in animation, zoom or a new renderer.
+Agreed in planning. Done so far: the `grid.ts` extraction (Roadmap Phase 0, still on squares). The step-by-step checklist is in TODO.md → "Roadmap". Guiding rule: make it work first, make it better later. Prove the hex concept with simple visuals before investing in animation, zoom or a new renderer.
 
 ### Hex Grid
 
 - **Pointy-top hexes, odd rows offset.** Each terrain row in the map JSON stays a visual row, so maps remain readable in a text editor.
 - **`Position {x, y}` stays offset coordinates (column, row)** in map data and game state, so `map[y][x]`, `positionKey` and the map JSON format are unchanged. Cube/axial coordinates are used only inside `src/game/grid.ts` for distance, ranges and lines.
-- **All grid-shape knowledge lives in `grid.ts`**: neighbours, distance, positions in range, pixel conversion, vertex snapping. Nothing else hard-codes `x ± 1` or Manhattan distance. This is extracted first while still on squares (no behaviour change), then the internals switch to hexes.
+- **All grid-shape knowledge lives in `grid.ts`**: neighbours, distance, positions in range, pixel conversion, vertex snapping. Nothing else hard-codes `x ± 1` or Manhattan distance. It was extracted while still on squares (no behaviour change); next, the internals switch to hexes.
 - **Per-map `gridType`** (`square` | `hex`) during the transition, so the existing square maps stay playable for comparison.
 - **Balance impact:** at the same radius a hex area is ~50% larger than a square diamond (3N²+3N+1 vs 2N²+2N+1), diagonals stop being expensive, and units have 6 neighbours. Expect to trim movement points, ranges and vision. Surrounds, sweep and adjacency effects get stronger.
 - **Tactical hooks hexes make practical:** zone of control and flanking/support bonuses.
@@ -230,7 +232,7 @@ Open question: how a 3-hex non-strider (Baneblade) gets past units. Suggested st
 
 ### Movement
 
-Problems with the current system: the hover path is recomputed as a fresh shortest path on every mouse move (the player can't choose a route), the move charges supply along a recomputed path rather than the walked one, and pathing reads the real board, so it detours around hidden enemies (a fog information leak) and the highlight and pathfinder disagree on blocking.
+Problems with the current system: the hover path is recomputed as a fresh shortest path on every mouse move (the player can't choose a route), the move charges supply along a recomputed path rather than the walked one, and pathing reads the real board, so it detours around hidden enemies (a fog information leak).
 
 - **One search per selection**: a Dijkstra flood from the selected unit records cost and parent for every reachable tile. The highlight and the default path come from the same search and the same rules.
 - **Plans use player knowledge**: hidden enemies are treated as empty ground.
@@ -243,7 +245,7 @@ Problems with the current system: the hover path is recomputed as a fresh shorte
 
 - **Stay with React; draw the hex board as SVG** (`<polygon>` tiles and overlays, SVG hit-testing for picking). Unit tokens, path dots and menus are positioned through `grid.ts`'s `toPixel`.
 - **Phaser is deferred, not rejected.** It would bring camera pan/zoom, hex tilemaps from the Tiled editor, tweens/particles, sprite atlases, audio and gamepad input. It costs a React/canvas split (menus anchored to tiles need camera-aware positioning) and a rewrite of `GameBoard.tsx`'s rendering. Because the engine is renderer-agnostic and broadcasts through the EventBus, adding a Phaser board later only replaces the board component. If revisited, start with a throwaway proof of concept: Phaser 4's API differs from the Phaser 3 most tutorials cover.
-- The stale square `src/phaser/GameScene.ts` is removed rather than ported.
+- The stale square `src/phaser/GameScene.ts` was removed rather than ported (it remains in git history).
 
 ### Systemic Data Fixes
 
@@ -277,18 +279,14 @@ These replace special cases or copied rules with one mechanism each:
 - Tile overlays (selection, movement previews) rendered via CSS
 - Game logic remains framework-agnostic in `src/game/`
 
-**Inactive (Deferred):** Phaser-based rendering via `GameScene.ts`
-- Phaser 4.0 framework code exists in `src/phaser/` but is not currently wired up
-- The `createGameConfig` in `src/phaser/config.ts` is never called
-- GameScene event listeners are registered but never triggered
-- Scheduled for removal in Roadmap Phase 0 (it is square and predates Knights); see "Planned Direction → Rendering"
+**Removed:** the unused Phaser 4 scene and dependency (Roadmap Phase 0); see "Planned Direction → Rendering"
 
 ### Priority Guidance
 
 When adding new features or adjusting UI:
 1. Prefer React/GameBoard implementation - this is the working path
-2. Do not prioritize GameScene integration - it is a distant future goal
-3. Keep game logic in `src/game/` to maintain framework-agnostic design
+2. Keep game logic in `src/game/` to maintain framework-agnostic design
+3. Put anything that depends on the grid's shape (neighbours, distance, pixels) in `src/game/grid.ts`
 
 ## Development Commands
 

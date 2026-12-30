@@ -408,6 +408,8 @@ IDLE → (click unit) → UNIT_SELECTED
 
 ## Phase 7: Phaser Integration
 
+> Historical: `src/phaser/` and the `phaser` dependency have since been removed.
+
 ### Step 7.1: Framework Separation
 
 **What I did:**
@@ -591,8 +593,7 @@ npm run dev        # Development server
 ### Adding a New Unit
 1. Add JSON to `data/units/[faction].json`
 2. Register in `loader.ts` (or auto-discover)
-3. Add sprite to `src/phaser/GameScene.ts`
-4. No engine code changes needed
+3. No engine code changes needed
 
 ### Adding a New Map
 1. Create `data/maps/[map_name].json`
@@ -602,20 +603,19 @@ npm run dev        # Development server
 ### Adding New Features
 1. Add new state to `GamePhase` if needed
 2. Implement transition logic in `engine.ts`
-3. Add UI handling in `GameBoard.tsx` (not GameScene - currently disabled)
+3. Add UI handling in `GameBoard.tsx`
 4. Add events if UI needs to react
 
 ---
 
 ## Current Implementation Note
 
-**IMPORTANT:** The Phaser-based GameScene is currently disabled. All rendering uses React's GameBoard.tsx component.
+All rendering uses React's `GameBoard.tsx` component. The earlier Phaser scene has been removed.
 
-- `src/phaser/GameScene.ts` and `src/phaser/config.ts` exist but are never instantiated
 - All game visuals (terrain, units, buildings, UI overlays) are rendered via React components
 - Game logic remains in `src/game/` (framework-agnostic)
 
-When adding new features, add UI handling to `GameBoard.tsx` and `GameUI.tsx`, not GameScene.ts.
+When adding new features, add UI handling to `GameBoard.tsx` and `GameUI.tsx`.
 
 ---
 
@@ -631,15 +631,6 @@ When adding new features, add UI handling to `GameBoard.tsx` and `GameUI.tsx`, n
 ---
 
 ## Troubleshooting Guide
-
-**"Cannot find module 'phaser'"**
-- Run `npm install`
-- Check package.json has phaser dependency
-- Verify node_modules exists
-
-**TypeScript errors about Phaser imports**
-- Use `import * as Phaser from 'phaser'` (not default import)
-- Check tsconfig includes node_modules types
 
 **Game doesn't render**
 - Check browser console for errors

@@ -346,7 +346,7 @@ export interface GameState {
   // Preview state (for highlighting)
   movePreview: {
     reachableTiles: Position[];  // Tiles unit can reach
-    blockedTiles: Position[];  // Tiles blocked but adjacent to reachable
+    blockedTiles: Position[];  // In range, but occupied (marked with an X)
     path: Position[];           // Path to selected destination
     hoverPath?: Position[];      // Path previewed on hover
     destination: Position | null; // Selected destination

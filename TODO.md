@@ -3,22 +3,22 @@
 ## Roadmap: Hex Grid, Movement Rework & Size Classes (planned)
 Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it work first, make it pretty later - no animation, zoom or Phaser until the hex concept is proven.
 
-### Phase 0 - Extract `src/game/grid.ts` (still squares, no behaviour change)
-- [ ] Create `grid.ts`: `TILE_SIZE`, `positionKey`, `inBounds`, `neighbors`, `distance`, `positionsInRange`, `toPixel`, `fromPixel`, `nearestVertex`, plus the A* heuristic/tie-break
-- [ ] movement.ts: replace the 5 copied 4-direction neighbour arrays and local `manhattanDistance` with `grid.ts`
-- [ ] vision.ts: replace both dx/dy square loops with `positionsInRange`; drop its `manhattanDistance`
-- [ ] engine.ts: HQ-ownership distance (inline Manhattan), repair and factory-spawn adjacency go through `grid.ts`
-- [ ] One shared `positionKey` instead of the per-file copies
-- [ ] footprint.ts: footprints become a list of tile offsets from an anchor (still the 2x2); `footprintDistance` = min `distance()` over covered-tile pairs; `footprintInBounds` / `unitCovers` use the tile list
-- [ ] GameBoard.tsx and CombatPreviewPanel.tsx: all `x * TILE_SIZE` math goes through `toPixel` / `fromPixel` / `nearestVertex`; remove their local `TILE_SIZE` constants
-- [ ] Delete stale `src/phaser/` (square, predates Knights) and the unused `phaser` dependency
-- [ ] Check: `npm run typecheck`, then play The Crucible and Proving Grounds - move ranges, targets, fog, spawns, repairs and Knight movement must match before/after
+### Phase 0 - Extract `src/game/grid.ts` (still squares, no behaviour change) - done
+- [x] Create `grid.ts`: `TILE_SIZE`, `positionKey`, `inBounds`, `neighbors`, `distance`, `positionsInRange`, `toPixel`, `fromPixel`, `nearestVertex`, plus the A* heuristic/tie-break
+- [x] movement.ts: replace the 5 copied 4-direction neighbour arrays and local `manhattanDistance` with `grid.ts`
+- [x] vision.ts: replace both dx/dy square loops with `positionsInRange`; drop its `manhattanDistance`
+- [x] engine.ts: HQ-ownership distance (inline Manhattan), repair and factory-spawn adjacency go through `grid.ts`
+- [x] One shared `positionKey` instead of the per-file copies
+- [x] footprint.ts: footprints become a list of tile offsets from an anchor (still the 2x2); `footprintDistance` = min `distance()` over covered-tile pairs; `footprintInBounds` / `unitCovers` use the tile list
+- [x] GameBoard.tsx and CombatPreviewPanel.tsx: all `x * TILE_SIZE` math goes through `toPixel` / `fromPixel` / `nearestVertex`; remove their local `TILE_SIZE` constants
+- [x] Delete stale `src/phaser/` (square, predates Knights) and the unused `phaser` dependency
+- [x] Check: `npm run typecheck`, then play The Crucible and Proving Grounds - move ranges, targets, fog, spawns, repairs and Knight movement must match before/after
 
 ### Phase 1 - Tests
 - [ ] Add Vitest; unit tests for `grid.ts` (neighbours, distance, range, pixel round-trips). Carries over to the hex version, where odd/even row bugs are the classic mistake
 
 ### Phase 2 - Movement rework (on squares, before the hex switch)
-- [ ] One Dijkstra search per unit selection (cost + parent per tile) drives both the reachable highlight and the default path; replaces separate `findPath` / `getReachableTiles` → fixes the preview vs pathing mismatch (Known Issues)
+- [ ] One Dijkstra search per unit selection (cost + parent per tile) drives both the reachable highlight and the default path; replaces separate `findPath` / `getReachableTiles` (the preview vs pathing mismatch is already fixed; both use `getStepCost`)
 - [ ] Plan on what the player knows: hidden enemies count as empty ground (removes the fog info leak where paths detour around unseen units)
 - [ ] Cursor-trail path: entering a tile already on the path trims back to it; an adjacent affordable tile is appended; otherwise cheapest path from the current end (keeping the prefix), falling back to cheapest from the unit. Path survives the cursor briefly leaving the highlight. Click-without-drag still gives the cheapest path
 - [ ] Engine validates the submitted path (adjacent steps, within budget, legal on known info) and walks exactly that path
@@ -75,7 +75,7 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 
 ## Movement & Action Menu
 - [x] Grey out occupied/invalid tiles in movement preview (buildings, other units)
-- [ ] Add keyboard/controller controls in the React board (the old Phaser 4 keyboard issue goes away with `src/phaser/`). Arrow keys moving the cursor fit the cursor-trail path from Roadmap Phase 2
+- [ ] Add keyboard/controller controls in the React board. Arrow keys moving the cursor fit the cursor-trail path from Roadmap Phase 2
 
 ## Keyboard Controls (Known Issue)
 - [ ] ~~consider controller controls, selection reticle that snaps to grid, buttons to select, buttons to cancel and to end turn~~
@@ -124,6 +124,7 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 
 ## Faction System
 - [ ] Add faction/Strategem system (Warhammer 40k CO powers)
+- [ ] Later idea: Tank Shock for vehicles (maybe monsters) as a separate action or Stratagem, not part of normal movement: drive into an adjacent enemy infantry unit, deal some damage, perhaps push it back a tile. Trampling while moving stays unique to Knights
 
 ## Advanced Terrain
 - [ ] Passable-for-air terrain (fly OVER, can't land) - already supported by `pass_only`, just needs a terrain entry
@@ -150,7 +151,8 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [ ] Ambush stop: unit is charged supply for the whole planned path even when an ambush stops it early. Should only pay for the steps actually taken. → Roadmap Phase 2
 - [x] Ambush stop: unit used to snap back to its start if the stop tile held a friendly it passed through. It now lands on the last tile on the path it could legally stop on (empty, not a building, not pass-only terrain).
 - [ ] Ambush for aircraft: flyers are stopped by hidden enemy ground units they fly over. Aircraft should only be ambushed by hidden enemy aircraft (and maybe hover by hidden anything). → Roadmap Phase 2: ambush = step forbidden by `canPassThrough` on the real board
-- [ ] Move preview vs pathing mismatch: in getReachableTiles, vehicles can path through enemy infantry (canPassThrough allows it), but findPath blocks all enemies for ground units, so some highlighted tiles may fail to move. Decide whether vehicles should push through enemy infantry and make both agree. → Roadmap Phase 2: one search drives both
+- [x] Move preview vs pathing mismatch: vehicles were shown tiles behind enemy infantry that they couldn't actually move to. Decided: enemy ground units block vehicles and monsters. The highlight and the pathfinder now share one step rule (`getStepCost` in movement.ts).
+- [x] Blocked X markers were missing on some units in range. An X now marks every visible unit or building the mover has the movement to reach but can't stop on (orange = enemy, grey = own unit or building); a Knight is marked whole. Hidden enemies are no longer marked (this gave away units in the fog).
 - [x] Stormtalon Gunship used movement type "air" (left over from before air/fly were merged), so it couldn't move or be built - changed to "fly"
 - [x] Verify combat calculations still work
 - [x] Whirlwind fire_after_move - fixed to check each weapon individually

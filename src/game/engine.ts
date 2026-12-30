@@ -2,7 +2,7 @@
 // GAME ENGINE - Core game logic and state machine
 // ============================================================================
 // This file is framework-agnostic. It contains all game rules and state
-// management. Phaser and React only interact with it through the EventBus.
+// management. The UI only interacts with it through the EventBus.
 
 import {
   GameState,
@@ -21,8 +21,9 @@ import {
 } from './types';
 import { eventBus } from './events';
 import { unitRegistry, initializeArmorClasses } from './registry';
-import { getReachableTiles, getAdjacentBlockedTiles, findPath, getMovementCostTo, getAdjacentTiles, canEndMoveOn, isAerialMoveType, canFootprintLand, getFootprintStepCost } from './movement';
+import { getReachableTiles, getBlockedTiles, findPath, getMovementCostTo, canEndMoveOn, isAerialMoveType, canFootprintLand, getFootprintStepCost } from './movement';
 import { getUnitSize, getFootprintTiles, placeUnitOnMap, clearUnitFromMap, isUnitAdjacentToBuilding, unitDistance, buildingAtTile, titanOnBuilding } from './footprint';
+import { distance, gridSizeOf, neighbors, positionKey } from './grid';
 import { calculateDamage, canRetaliate, getBestRetaliationWeapon, getBestWeaponForTarget, getAllValidTargetsInRange } from './combat';
 import { updateVision, isUnitVisible } from './vision';
 
@@ -113,8 +114,7 @@ export function createInitialState(mapData: MapData): GameState {
       let closestPlayer2Dist = Infinity;
       
       for (const unitData of mapData.units) {
-        const dist = Math.abs(unitData.position.x - buildingData.position.x) + 
-                     Math.abs(unitData.position.y - buildingData.position.y);
+        const dist = distance(unitData.position, buildingData.position);
         if (unitData.owner === 1 && dist < closestPlayer1Dist) {
           closestPlayer1Dist = dist;
         }
@@ -333,8 +333,7 @@ class GameEngine {
       factory: 5,
       city: 2,
     };
-    const mapHeight = this.state.map.length;
-    const mapWidth = this.state.map[0]?.length || 0;
+    const grid = gridSizeOf(this.state.map);
 
     // Each unit is serviced at most once per turn (like the tabletop's "one healing
     // effect per turn"), by the best adjacent friendly building, even if it
@@ -344,7 +343,9 @@ class GameEngine {
       if (building.owner !== player) continue;
 
       const repairAmount = BUILDING_REPAIR[building.buildingType];
-      for (const pos of getAdjacentTiles(building.position, mapHeight, mapWidth)) {
+      // Units are repaired in the order found here, which matters when money runs
+      // out: reversed, so units above and below a building come before its sides
+      for (const pos of neighbors(building.position, grid).reverse()) {
         const tileContent = this.state.map[pos.y]?.[pos.x]?.content;
         if (tileContent?.type !== 'unit') continue;
         const unit = this.state.units.get(tileContent.unitId);
@@ -583,9 +584,7 @@ class GameEngine {
     const definition = unitRegistry.get(definitionId);
     if (!building || !definition) return [];
 
-    const height = this.state.map.length;
-    const width = this.state.map[0]?.length || 0;
-    return getAdjacentTiles(building.position, height, width).filter(pos => {
+    return neighbors(building.position, gridSizeOf(this.state.map)).filter(pos => {
       const tile = this.state!.map[pos.y][pos.x];
       if (tile.content.type !== 'empty') return false;
       return canEndMoveOn(tile.terrainId, definition.movement.type);
@@ -719,7 +718,7 @@ class GameEngine {
 
     // Get all tiles this unit can reach
     const reachableTiles = getReachableTiles(unit, this.state);
-    const blockedTiles = getAdjacentBlockedTiles(unit, this.state, reachableTiles);
+    const blockedTiles = getBlockedTiles(unit, this.state);
     
     this.state.movePreview = {
       reachableTiles,
@@ -960,11 +959,11 @@ class GameEngine {
       if (stepCost === null) break;
       cost += stepCost;
 
-      const before = new Set(getFootprintTiles(prev, size).map(t => `${t.x},${t.y}`));
+      const before = new Set(getFootprintTiles(prev, size).map(positionKey));
       const ids: string[] = [];
       const crushed: string[] = [];
       for (const t of getFootprintTiles(step, size)) {
-        if (before.has(`${t.x},${t.y}`)) continue;
+        if (before.has(positionKey(t))) continue;
         const content = this.state.map[t.y][t.x].content;
         if (content.type === 'unit' && content.unitId !== unit.instanceId) ids.push(content.unitId);
         const building = buildingAtTile(this.state, t.x, t.y);

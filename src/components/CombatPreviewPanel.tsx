@@ -2,9 +2,8 @@ import { Position, GameState } from '../game/types';
 import { gameEngine } from '../game/engine';
 import { unitRegistry } from '../game/registry';
 import { getValidTargets, getBestWeaponForTarget } from '../game/combat';
+import { TILE_SIZE, toPixel } from '../game/grid';
 import './CombatPreviewPanel.css';
-
-const TILE_SIZE = 64;
 
 interface CombatPreviewPanelProps {
   state: GameState;
@@ -54,15 +53,14 @@ export function CombatPreviewPanel({ state, hoveredTile }: CombatPreviewPanelPro
   const isSpecialWeapon = isSpecial && attacker.ammo > 0;
 
   // Calculate position below selected unit
-  const attackerScreenX = attacker.position.x * TILE_SIZE + TILE_SIZE / 2;
-  const attackerScreenY = attacker.position.y * TILE_SIZE + TILE_SIZE;
+  const attackerCenter = toPixel(attacker.position);
 
   return (
     <div 
       className="combat-preview-panel"
       style={{
-        left: attackerScreenX,
-        top: attackerScreenY,
+        left: attackerCenter.x,
+        top: attackerCenter.y + TILE_SIZE / 2,
       }}
     >
       <div className="combat-preview-row weapon-name">
