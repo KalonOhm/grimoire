@@ -292,3 +292,18 @@
   color: #ffb347;
   text-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
 }
+
+/* Shown for a moment where a hidden enemy stopped a move */
+.ambush-notice {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 4px 10px;
+  border: 2px solid #ffa500;
+  border-radius: 6px;
+  background: rgba(20, 10, 0, 0.9);
+  color: #ffa500;
+  font-weight: bold;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 20;
+}

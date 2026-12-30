@@ -17,14 +17,16 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 ### Phase 1 - Tests - done
 - [x] Add Vitest; unit tests for `grid.ts` (neighbours, distance, range, pixel round-trips). Carries over to the hex version, where odd/even row bugs are the classic mistake. Run with `npm test`
 
-### Phase 2 - Movement rework (on squares, before the hex switch)
-- [ ] One Dijkstra search per unit selection (cost + parent per tile) drives both the reachable highlight and the default path; replaces separate `findPath` / `getReachableTiles` (the preview vs pathing mismatch is already fixed; both use `getStepCost`)
-- [ ] Plan on what the player knows: hidden enemies count as empty ground (removes the fog info leak where paths detour around unseen units)
-- [ ] Cursor-trail path: entering a tile already on the path trims back to it; an adjacent affordable tile is appended; otherwise cheapest path from the current end (keeping the prefix), falling back to cheapest from the unit. Path survives the cursor briefly leaving the highlight. Click-without-drag still gives the cheapest path
-- [ ] Engine validates the submitted path (adjacent steps, within budget, legal on known info) and walks exactly that path
-- [ ] Charge supply only for steps actually taken → fixes ambush overcharge (Known Issues)
-- [ ] Ambush = a step that `canPassThrough` forbids on the real board (not "any hidden enemy") → fixes aircraft ambush (Known Issues): flyers only stopped by hidden enemy aircraft, jump/hover pass over ground enemies
-- [ ] Same trail logic for footprint units (adjacent anchor positions)
+### Phase 2 - Movement rework (on squares, before the hex switch) - done
+- [x] One Dijkstra search per unit selection (cost + parent per tile) drives both the reachable highlight and the default path; replaces separate `findPath` / `getReachableTiles` (the preview vs pathing mismatch is already fixed; both use `getStepCost`)
+- [x] Plan on what the player knows: hidden enemies count as empty ground (removes the fog info leak where paths detour around unseen units)
+- [x] Cursor-trail path: entering a tile already on the path trims back to it; an adjacent affordable tile is appended; otherwise cheapest path from the current end (keeping the prefix), falling back to cheapest from the unit. Path survives the cursor briefly leaving the highlight. Click-without-drag still gives the cheapest path
+- [x] Engine validates the submitted path (adjacent steps, within budget, legal on known info) and walks exactly that path
+- [x] Charge supply only for steps actually taken → fixes ambush overcharge (Known Issues)
+- [x] Ambush = a step that `canPassThrough` forbids on the real board (not "any hidden enemy") → fixes aircraft ambush (Known Issues): flyers only stopped by hidden enemy aircraft, jump/hover pass over ground enemies
+- [x] Same trail logic for footprint units (adjacent anchor positions)
+- [x] An ambush ends the unit's turn right away and shows an "Ambushed!" notice (it used to stay selected with nothing to do until Cancel)
+- [x] A jump, flying or Knight unit whose landing spot turns out to hold a hidden enemy stops short on the last free spot. That isn't an ambush: it can still act
 
 ### Phase 3 - Hex math
 - [ ] In `grid.test.ts`, the "any grid shape" tests must keep passing on hexes; add hex versions of the "square grid" ones
@@ -149,9 +151,9 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] Damaged stepped units (vehicles) now lose movement per `damaged_effects.movement_modifier`
 - [x] Move preview now capped by remaining supply (previously showed tiles the unit couldn't afford, and clicking them did nothing)
 - [x] Water no longer blocks flyers: `blocks_movement` set false so per-type costs apply (fly/hover/naval 1, mech changed to -1 so walkers don't wade through deep water)
-- [ ] Ambush stop: unit is charged supply for the whole planned path even when an ambush stops it early. Should only pay for the steps actually taken. → Roadmap Phase 2
+- [x] Ambush stop: unit is charged supply for the whole planned path even when an ambush stops it early. Should only pay for the steps actually taken. Fixed in Roadmap Phase 2.
 - [x] Ambush stop: unit used to snap back to its start if the stop tile held a friendly it passed through. It now lands on the last tile on the path it could legally stop on (empty, not a building, not pass-only terrain).
-- [ ] Ambush for aircraft: flyers are stopped by hidden enemy ground units they fly over. Aircraft should only be ambushed by hidden enemy aircraft (and maybe hover by hidden anything). → Roadmap Phase 2: ambush = step forbidden by `canPassThrough` on the real board
+- [x] Ambush for aircraft: flyers are stopped by hidden enemy ground units they fly over. Aircraft should only be ambushed by hidden enemy aircraft (and maybe hover by hidden anything). Fixed in Roadmap Phase 2: ambush = step forbidden by `canPassThrough` on the real board
 - [x] Move preview vs pathing mismatch: vehicles were shown tiles behind enemy infantry that they couldn't actually move to. Decided: enemy ground units block vehicles and monsters. The highlight and the pathfinder now share one step rule (`getStepCost` in movement.ts).
 - [x] Blocked X markers were missing on some units in range. An X now marks every visible unit or building the mover has the movement to reach but can't stop on (orange = enemy, grey = own unit or building); a Knight is marked whole. Hidden enemies are no longer marked (this gave away units in the fog).
 - [x] Stormtalon Gunship used movement type "air" (left over from before air/fly were merged), so it couldn't move or be built - changed to "fly"

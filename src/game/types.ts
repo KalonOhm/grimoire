@@ -348,7 +348,7 @@ export interface GameState {
     reachableTiles: Position[];  // Tiles unit can reach
     blockedTiles: Position[];  // In range, but occupied (marked with an X)
     path: Position[];           // Path to selected destination
-    hoverPath?: Position[];      // Path previewed on hover
+    hoverPath?: Position[];      // Path drawn by the cursor so far
     destination: Position | null; // Selected destination
   } | null;
   

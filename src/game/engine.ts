@@ -21,11 +21,11 @@ import {
 } from './types';
 import { eventBus } from './events';
 import { unitRegistry, initializeArmorClasses } from './registry';
-import { getReachableTiles, getBlockedTiles, findPath, getMovementCostTo, canEndMoveOn, isAerialMoveType, canFootprintLand, getFootprintStepCost } from './movement';
+import { getReachableTiles, getBlockedTiles, findPath, extendPath, isLegalPath, walkPath, canEndMoveOn, WalkResult } from './movement';
 import { getUnitSize, getFootprintTiles, placeUnitOnMap, clearUnitFromMap, isUnitAdjacentToBuilding, unitDistance, buildingAtTile, titanOnBuilding } from './footprint';
 import { distance, gridSizeOf, neighbors, positionKey } from './grid';
 import { calculateDamage, canRetaliate, getBestRetaliationWeapon, getBestWeaponForTarget, getAllValidTargetsInRange } from './combat';
-import { updateVision, isUnitVisible } from './vision';
+import { updateVision } from './vision';
 
 // ============================================================================
 // INSTANCE ID GENERATION
@@ -748,53 +748,32 @@ class GameEngine {
   }
 
   /**
-   * Update the hover path dynamically without selecting the destination.
+   * Update the drawn path as the cursor reaches a position (see extendPath).
+   * Positions the unit can't stop on leave the path as it was, so it survives
+   * the cursor briefly leaving the highlight. Null clears it.
    */
   updateHoverPath(position: Position | null): void {
-    if (!this.state || this.state.phase !== 'ACTION_PREVIEW_MOVE' || !this.state.movePreview) return;
+    const preview = this.state?.movePreview;
+    if (!this.state || this.state.phase !== 'ACTION_PREVIEW_MOVE' || !preview) return;
 
-    if (!position) {
-      if (this.state.movePreview.hoverPath) {
-        this.state.movePreview.hoverPath = undefined;
-        // Emit full state update so React rerenders the hover path
-        eventBus.emit('GAME_STATE_FULL_UPDATE', { ...this.state });
-      }
-      return;
-    }
-
-    // Ensure the position is reachable
-    const isReachable = this.state.movePreview.reachableTiles.some(
-      (t) => t.x === position.x && t.y === position.y
-    );
-    if (!isReachable) {
-       if (this.state.movePreview.hoverPath) {
-         this.state.movePreview.hoverPath = undefined;
-         eventBus.emit('GAME_STATE_FULL_UPDATE', { ...this.state });
-       }
-       return;
-    }
-
-    const unitId = this.state.selectedUnitId;
-    if (!unitId) return;
-
-    const unit = this.state.units.get(unitId);
+    const unit = this.state.units.get(this.state.selectedUnitId ?? '');
     if (!unit) return;
 
-    const path = findPath(unit.position, position, unit, this.state);
-    if (path) {
-      this.state.movePreview.hoverPath = path;
-      eventBus.emit('GAME_STATE_FULL_UPDATE', { ...this.state });
+    if (!position) {
+      preview.hoverPath = undefined;
     } else {
-       if (this.state.movePreview.hoverPath) {
-         this.state.movePreview.hoverPath = undefined;
-         eventBus.emit('GAME_STATE_FULL_UPDATE', { ...this.state });
-       }
+      const onUnit = position.x === unit.position.x && position.y === unit.position.y;
+      const isReachable = preview.reachableTiles.some(t => t.x === position.x && t.y === position.y);
+      if (!onUnit && !isReachable) return;
+      preview.hoverPath = extendPath(unit, preview.hoverPath ?? [], position, this.state) ?? undefined;
     }
+    // Emit full state update so React rerenders the hover path
+    eventBus.emit('GAME_STATE_FULL_UPDATE', { ...this.state });
   }
 
   /**
-   * Select a destination tile from the movement preview.
-   * Commits to moving but doesn't execute until confirmed.
+   * Select a destination tile from the movement preview: the drawn path if it
+   * ends there, otherwise the cheapest one. Doesn't move until executeMove.
    */
   selectMoveDestination(position: Position): void {
     if (!this.state) return;
@@ -806,8 +785,11 @@ class GameEngine {
     const unit = this.state.units.get(unitId);
     if (!unit) return;
 
-    // Calculate path to destination
-    const path = findPath(unit.position, position, unit, this.state);
+    const drawn = this.state.movePreview?.hoverPath;
+    const drawnEnd = drawn?.[drawn.length - 1];
+    const path = drawn && drawnEnd?.x === position.x && drawnEnd.y === position.y
+      ? drawn
+      : findPath(unit, position, this.state);
     if (!path) return; // No valid path
 
     this.state.movePreview = {
@@ -820,10 +802,12 @@ class GameEngine {
   }
 
   /**
-   * Execute the move to the selected destination.
-   * Updates unit position and shows attack preview if applicable.
+   * Move the selected unit along a path (by default the one chosen with
+   * selectMoveDestination). Illegal paths are ignored. The unit walks exactly
+   * this path until it arrives or is ambushed, and pays supply only for the
+   * steps it took. An ambushed unit's turn is over.
    */
-  executeMove(destination: Position): void {
+  executeMove(path: Position[] = this.state?.movePreview?.path ?? []): void {
     if (!this.state) return;
     
     // Can execute from move preview or directly from selected unit
@@ -834,158 +818,71 @@ class GameEngine {
     if (!unitId) return;
 
     const unit = this.state.units.get(unitId);
-    if (!unit) return;
+    if (!unit || unit.hasMoved) return;
 
-    // Get the path
-    let path = this.state.movePreview?.path || [];
-    if (path.length === 0) {
-      path = findPath(unit.position, destination, unit, this.state) || [];
-    }
-    
-    if (path.length === 0) return;
+    if (!isLegalPath(unit, path, this.state)) return;
 
-    const definition = unitRegistry.get(unit.definitionId);
-    if (!definition) return;
-
-    let moveCost = getMovementCostTo(unit, destination, this.state);
-    if (moveCost === null) return;
-
-    // Check if unit has enough supply
-    if (unit.supply < moveCost) return;
-
-    const oldPosition = { ...unit.position };
-
-    let finalPosition = { ...oldPosition };
-
-    const isAerial = isAerialMoveType(definition.movement.type);
+    const walk = walkPath(unit, path, this.state);
 
     if (getUnitSize(unit) > 1) {
-      this.executeFootprintMove(unit, path, oldPosition);
+      this.executeFootprintMove(unit, walk);
       return;
     }
 
-    // Move step-by-step
-    for (let i = 0; i < path.length; i++) {
-      const step = path[i];
-      const isFinalStep = i === path.length - 1;
-      const tile = this.state.map[step.y]?.[step.x];
-      
-      // Ambush check: if invisible enemy, stop at previous step
-      if (tile.content.type === 'unit') {
-        const unitOnTile = this.state.units.get(tile.content.unitId);
-        if (unitOnTile && unitOnTile.owner !== unit.owner && !isUnitVisible(unitOnTile, this.state)) {
-          // Trigger Ambush!
-          unit.hasActed = true;
-          eventBus.emit('AMBUSHED', { unitId, position: step });
-          break;
-        }
-      }
-
-      // If step is a building, don't land on it (also when a Knight is standing on it)
-      // Aerial units can fly over buildings but cannot land on them
-      if (tile.content.type === 'building' || buildingAtTile(this.state, step.x, step.y)) {
-        if (!isAerial || isFinalStep) {
-          break;
-        }
-      }
-      
-      // Only remember tiles the unit could actually stop on. If the move is cut
-      // short (ambush), the unit lands on the last such tile instead of on a
-      // building, a friendly unit, or terrain it can only cross (jump over deep water).
-      if (tile.content.type === 'empty' && canEndMoveOn(tile.terrainId, definition.movement.type)) {
-        finalPosition = { ...step };
-      }
-    }
-
-    // Verify final destination isn't occupied by another unit
-    const finalTile = this.state.map[finalPosition.y]?.[finalPosition.x];
-    if (finalTile && finalTile.content.type === 'unit' && finalTile.content.unitId !== unitId) {
-      // Revert to old position if we got stuck on another unit
-      finalPosition = { ...oldPosition };
-      moveCost = 0;
-    }
-
-    // Clear old position
+    const oldPosition = { ...unit.position };
     clearUnitFromMap(this.state, unit);
-
-    // Consume supply for movement
-    unit.supply -= moveCost;
-
-    // Update unit position
-    unit.position = finalPosition;
-
-    // Set new position
+    unit.supply -= walk.cost;
+    unit.position = { ...(walk.steps[walk.steps.length - 1] ?? oldPosition) };
     placeUnitOnMap(this.state, unit);
-
-    // Mark as moved
     unit.hasMoved = true;
+    if (walk.ambushedAt) unit.hasActed = true;
 
     // Update vision after moving
     updateVision(this.state);
 
-    // Emit move event
-    eventBus.emit('UNIT_MOVED', { unitId, from: oldPosition, to: finalPosition });
+    eventBus.emit('UNIT_MOVED', { unitId, from: oldPosition, to: unit.position });
 
     // Clear move preview
     this.state.movePreview = null;
 
-    this.setPhase('UNIT_MOVED');
+    if (walk.ambushedAt) {
+      eventBus.emit('AMBUSHED', { unitId, position: walk.ambushedAt });
+      this.setPhase('UNIT_SPENT');
+    } else {
+      this.setPhase('UNIT_MOVED');
+    }
   }
 
   /**
-   * Move a titanic (2x2) unit along a path of top-left positions.
+   * Finish a titanic (2x2) unit's move along the walked positions.
    * Titanic units stride over other units (no ambush stop) and trample
-   * enemy ground units they step over. They land on the last position on
-   * the path where all four tiles are free, paying only for steps taken.
+   * enemy ground units they step over.
    */
-  private executeFootprintMove(unit: Unit, path: Position[], oldPosition: Position): void {
+  private executeFootprintMove(unit: Unit, walk: WalkResult): void {
     if (!this.state) return;
     const definition = unitRegistry.get(unit.definitionId);
     if (!definition) return;
 
     const size = getUnitSize(unit);
-    const moveType = definition.movement.type;
+    const oldPosition = { ...unit.position };
 
-    // Walk the path: total cost per step, last landable step, units stepped on
-    let cost = 0;
-    let landIndex = -1;
-    let landCost = 0;
-    const steppedOn: string[][] = []; // unit ids under the newly entered tiles, per step
-    const buildingsEntered: string[][] = []; // building ids under the newly entered tiles, per step
+    // Units and buildings under the tiles entered along the way
+    const trampled = new Set<string>();
+    const crushedIds = new Set<string>();
     let prev = oldPosition;
-    for (let i = 0; i < path.length; i++) {
-      const step = path[i];
-      const stepCost = getFootprintStepCost(prev, step, size, moveType, this.state);
-      if (stepCost === null) break;
-      cost += stepCost;
-
+    for (const step of walk.steps) {
       const before = new Set(getFootprintTiles(prev, size).map(positionKey));
-      const ids: string[] = [];
-      const crushed: string[] = [];
       for (const t of getFootprintTiles(step, size)) {
         if (before.has(positionKey(t))) continue;
         const content = this.state.map[t.y][t.x].content;
-        if (content.type === 'unit' && content.unitId !== unit.instanceId) ids.push(content.unitId);
+        if (content.type === 'unit' && content.unitId !== unit.instanceId) trampled.add(content.unitId);
         const building = buildingAtTile(this.state, t.x, t.y);
-        if (building) crushed.push(building.id);
-      }
-      steppedOn.push(ids);
-      buildingsEntered.push(crushed);
-
-      if (canFootprintLand(unit, step, this.state)) {
-        landIndex = i;
-        landCost = cost;
+        if (building) crushedIds.add(building.id);
       }
       prev = step;
     }
 
-    const finalPosition = landIndex >= 0 ? { ...path[landIndex] } : { ...oldPosition };
-
     // Trample enemy ground units stepped over on the way to the landing spot
-    const trampled = new Set<string>();
-    for (let i = 0; i <= landIndex; i++) {
-      for (const id of steppedOn[i]) trampled.add(id);
-    }
     const pct = definition.trample_damage_pct ?? 0;
     const killed: string[] = [];
     if (pct > 0) {
@@ -1003,24 +900,20 @@ class GameEngine {
     }
 
     clearUnitFromMap(this.state, unit);
-    unit.supply -= landIndex >= 0 ? landCost : 0;
-    unit.position = finalPosition;
+    unit.supply -= walk.cost;
+    unit.position = { ...(walk.steps[walk.steps.length - 1] ?? oldPosition) };
     placeUnitOnMap(this.state, unit);
     unit.hasMoved = true;
 
     for (const id of killed) this.removeUnit(id);
 
     // Crash through buildings: every building stepped onto (once per move, any owner)
-    const crushedIds = new Set<string>();
-    for (let i = 0; i <= landIndex; i++) {
-      for (const id of buildingsEntered[i]) crushedIds.add(id);
-    }
     for (const buildingId of crushedIds) {
       this.crushBuilding(unit, buildingId, definition.crush_damage ?? 0);
     }
 
     updateVision(this.state);
-    eventBus.emit('UNIT_MOVED', { unitId: unit.instanceId, from: oldPosition, to: finalPosition });
+    eventBus.emit('UNIT_MOVED', { unitId: unit.instanceId, from: oldPosition, to: unit.position });
     this.state.movePreview = null;
 
     if (killed.length > 0 || crushedIds.size > 0) {

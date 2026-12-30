@@ -1,8 +1,9 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { GameState, Position, Unit } from '../game/types';
 import { unitRegistry } from '../game/registry';
 import { gameEngine } from '../game/engine';
+import { eventBus } from '../game/events';
 import { getAllValidTargetsInRange } from '../game/combat';
 import { isUnitVisible } from '../game/vision';
 import { getUnitSize, getFootprintTiles, footprintCenter, unitCovers, isUnitAdjacentToBuilding } from '../game/footprint';
@@ -141,6 +142,15 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
   // cursor, stored as the anchor of the footprint centred on it (see nearestVertex)
   const [hoveredVertex, setHoveredVertex] = useState<Position | null>(null);
   const hoveredVertexRef = useRef<Position | null>(null);
+
+  // Briefly show where a hidden enemy ambushed a moving unit
+  const [ambushAt, setAmbushAt] = useState<Position | null>(null);
+  useEffect(() => eventBus.on('AMBUSHED', ({ position }) => setAmbushAt(position)), []);
+  useEffect(() => {
+    if (!ambushAt) return;
+    const timer = setTimeout(() => setAmbushAt(null), 2500);
+    return () => clearTimeout(timer);
+  }, [ambushAt]);
   
   const handleTileClick = useCallback((x: number, y: number) => {
     const position: Position = { x, y };
@@ -204,7 +214,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
         }
         if (movePreview && movePreview.reachableTiles.some(t => t.x === destination.x && t.y === destination.y)) {
           gameEngine.selectMoveDestination(destination);
-          gameEngine.executeMove(destination);
+          gameEngine.executeMove();
         } else {
           gameEngine.hideMovePreview();
         }
@@ -240,10 +250,6 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
 
   const handleTileLeave = useCallback(() => {
     onTileLeave?.();
-    const s = gameEngine.getState();
-    if (s?.phase === 'ACTION_PREVIEW_MOVE' && !selectedTitanic(s)) {
-      gameEngine.updateHoverPath(null);
-    }
   }, [onTileLeave]);
 
   // Snap the cursor to the nearest tile corner while a titanic unit is moving
@@ -484,6 +490,12 @@ const isBlockedEnemy = isBlockedByEnemy(x, y);
             />
           );
         })}
+
+        {ambushAt && (
+          <div className="ambush-notice" style={{ left: toPixel(ambushAt).x, top: toPixel(ambushAt).y }}>
+            Ambushed!
+          </div>
+        )}
 
         {renderActionPanel()}
       </div>

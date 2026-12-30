@@ -177,7 +177,7 @@ interface UnitDefinition {
 
 ## Movement System
 
-- A* pathfinding with movement cost accounting
+- One Dijkstra search per selected unit drives the highlight, the default path and player-drawn paths; see "Planned Direction → Movement" for the rules
 - Per-unit movement points and per-terrain costs
 - Movement types: foot, tread, tire, fly, hover, mech, naval, mount
 - Categories: infantry, mounted, vehicle, monster, aircraft
@@ -188,11 +188,9 @@ interface UnitDefinition {
 - Aircraft may move over all except enemy aircraft
 - Fly/hover can fly over buildings
 
-> Planned replacement: one fog-aware Dijkstra search per selection plus player-drawn paths. See "Planned Direction → Movement".
-
 ## Planned Direction
 
-Agreed in planning. Done so far: the `grid.ts` extraction and its unit tests (Roadmap Phases 0-1, still on squares). The step-by-step checklist is in TODO.md → "Roadmap". Guiding rule: make it work first, make it better later. Prove the hex concept with simple visuals before investing in animation, zoom or a new renderer.
+Agreed in planning. Done so far: the `grid.ts` extraction and its unit tests (Roadmap Phases 0-1) and the movement rework (Phase 2), all still on squares. The step-by-step checklist is in TODO.md → "Roadmap". Guiding rule: make it work first, make it better later. Prove the hex concept with simple visuals before investing in animation, zoom or a new renderer.
 
 ### Hex Grid
 
@@ -232,13 +230,13 @@ Open question: how a 3-hex non-strider (Baneblade) gets past units. Suggested st
 
 ### Movement
 
-Problems with the current system: the hover path is recomputed as a fresh shortest path on every mouse move (the player can't choose a route), the move charges supply along a recomputed path rather than the walked one, and pathing reads the real board, so it detours around hidden enemies (a fog information leak).
+Implemented in Roadmap Phase 2 (`movement.ts`, tests in `movement.test.ts`).
 
 - **One search per selection**: a Dijkstra flood from the selected unit records cost and parent for every reachable tile. The highlight and the default path come from the same search and the same rules.
 - **Plans use player knowledge**: hidden enemies are treated as empty ground.
 - **Cursor-trail paths**: the path follows the cursor. Re-entering a hex on the path trims back to it; an adjacent affordable hex is appended; otherwise the cheapest path from the current end (keeping the prefix) is used, falling back to the cheapest path from the unit. A plain click still gives the cheapest path.
 - **The engine validates and walks exactly the submitted path** (adjacent steps, within budget, legal on known information), so a future AI or network opponent can't submit an illegal path.
-- **Ambush = a step that `canPassThrough` forbids on the real board.** One rule set serves planning (known board) and execution (real board). As a consequence, aircraft are only ambushed by hidden enemy aircraft, and jump/hover units pass over hidden ground units. Supply is charged only for steps actually taken.
+- **Ambush = a step that `canPassThrough` forbids on the real board.** One rule set serves planning (known board) and execution (real board). As a consequence, aircraft are only ambushed by hidden enemy aircraft, and jump/hover units pass over hidden ground units. Supply is charged only for steps actually taken, and an ambushed unit's turn ends. A unit whose landing spot holds a hidden enemy it may pass over (jump, flying, Knights) stops short without being ambushed.
 - Footprint units use the same trail logic over anchor positions (adjacent vertex for tri-hex, adjacent centre hex for flower).
 
 ### Rendering
