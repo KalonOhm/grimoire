@@ -14,8 +14,8 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] Delete stale `src/phaser/` (square, predates Knights) and the unused `phaser` dependency
 - [x] Check: `npm run typecheck`, then play The Crucible and Proving Grounds - move ranges, targets, fog, spawns, repairs and Knight movement must match before/after
 
-### Phase 1 - Tests
-- [ ] Add Vitest; unit tests for `grid.ts` (neighbours, distance, range, pixel round-trips). Carries over to the hex version, where odd/even row bugs are the classic mistake
+### Phase 1 - Tests - done
+- [x] Add Vitest; unit tests for `grid.ts` (neighbours, distance, range, pixel round-trips). Carries over to the hex version, where odd/even row bugs are the classic mistake. Run with `npm test`
 
 ### Phase 2 - Movement rework (on squares, before the hex switch)
 - [ ] One Dijkstra search per unit selection (cost + parent per tile) drives both the reachable highlight and the default path; replaces separate `findPath` / `getReachableTiles` (the preview vs pathing mismatch is already fixed; both use `getStepCost`)
@@ -27,6 +27,7 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [ ] Same trail logic for footprint units (adjacent anchor positions)
 
 ### Phase 3 - Hex math
+- [ ] In `grid.test.ts`, the "any grid shape" tests must keep passing on hexes; add hex versions of the "square grid" ones
 - [ ] Switch `grid.ts` to pointy-top hexes, odd rows offset. `Position {x, y}` stays offset (col, row) everywhere so `map[y][x]` and the map JSON format don't change; convert to cube coords only inside `grid.ts`
 - [ ] Per-map `gridType: "square" | "hex"` so square maps keep working for comparison
 

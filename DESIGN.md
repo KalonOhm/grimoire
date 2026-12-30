@@ -192,7 +192,7 @@ interface UnitDefinition {
 
 ## Planned Direction
 
-Agreed in planning. Done so far: the `grid.ts` extraction (Roadmap Phase 0, still on squares). The step-by-step checklist is in TODO.md → "Roadmap". Guiding rule: make it work first, make it better later. Prove the hex concept with simple visuals before investing in animation, zoom or a new renderer.
+Agreed in planning. Done so far: the `grid.ts` extraction and its unit tests (Roadmap Phases 0-1, still on squares). The step-by-step checklist is in TODO.md → "Roadmap". Guiding rule: make it work first, make it better later. Prove the hex concept with simple visuals before investing in animation, zoom or a new renderer.
 
 ### Hex Grid
 
@@ -295,6 +295,7 @@ npm install          # Install dependencies
 npm run dev          # Start development server
 npm run build        # Build for production
 npm run typecheck    # Run TypeScript type checking
+npm test             # Run unit tests once (npm run test:watch to re-run on save)
 ```
 
 ## Future Expansion
