@@ -7,7 +7,7 @@ Grave Tonnage is a turn-based tactical strategy game in the tradition of Advance
 ## Technology Stack
 
 - **Frontend**: React 18 + TypeScript
-- **Rendering**: React (`GameBoard.tsx`): the board is SVG polygons (hex or square), units and menus are HTML on top. Phaser 4 is deferred - see "Planned Direction → Rendering"
+- **Rendering**: React (`GameBoard.tsx`): the board is SVG hexes, units and menus are HTML on top. Phaser 4 is deferred - see "Planned Direction → Rendering"
 - **Bundler**: Vite 5
 - **Distribution**: Browser-based (shareable link)
 
@@ -196,15 +196,15 @@ Agreed in planning. Done so far: the `grid.ts` extraction and its unit tests (Ro
 
 - **Pointy-top hexes, odd rows offset.** Each terrain row in the map JSON stays a visual row, so maps remain readable in a text editor.
 - **`Position {x, y}` stays offset coordinates (column, row)** in map data and game state, so `map[y][x]`, `positionKey` and the map JSON format are unchanged. Cube/axial coordinates are used only inside `src/game/grid.ts` for distance, ranges and lines.
-- **All grid-shape knowledge lives in `grid.ts`**: neighbours, distance, positions in range, pixel conversion, vertex snapping. Nothing else hard-codes `x ± 1` or Manhattan distance. It handles both shapes: each function takes the `Grid` (type, width, height) it works on, kept in `GameState.grid`.
-- **Per-map `gridType`** (`square` | `hex`, square if omitted) during the transition, so the existing square maps stay playable for comparison. Squares will probably be dropped if hexes feel good, so nothing new is built for them.
+- **All grid-shape knowledge lives in `grid.ts`**: neighbours, distance, positions in range, pixel conversion, vertex snapping. Nothing else hard-codes `x ± 1` or Manhattan distance.
+- **Hexes only.** Square maps were kept for comparison during the switch, then removed with their code once hexes felt right (last version with squares: commit `1ce0b15`). The `Grid` in `GameState.grid` is just the board's width and height; distances and pixels don't need it.
 - **Balance impact:** at the same radius a hex area is ~50% larger than a square diamond (3N²+3N+1 vs 2N²+2N+1), diagonals stop being expensive, and units have 6 neighbours. Expect to trim movement points, ranges and vision. Surrounds, sweep and adjacency effects get stronger.
 - **Tactical hooks hexes make practical:** zone of control and flanking/support bonuses.
 - Existing maps are re-authored rather than auto-converted (offset rows shear them).
 
 ### Unit Size Classes
 
-`titanic` used to be one word doing three jobs: category (blocking), movement type (terrain costs) and footprint (2x2). It is now split into separate fields (done; on square maps `trihex` is a 2x2 block, and `flower` isn't allowed):
+`titanic` used to be one word doing three jobs: category (blocking), movement type (terrain costs) and footprint (2x2). It is now split into separate fields:
 
 | Field | Values | Controls |
 |---|---|---|

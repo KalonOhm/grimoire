@@ -7,7 +7,7 @@ import { gameEngine } from './engine';
 import { positionKey, positionsInRange } from './grid';
 import { getReachableTiles } from './movement';
 import { terrainRegistry, unitRegistry } from './registry';
-import { GridType, MapData, PlayerId, Position, TerrainType, UnitDefinition } from './types';
+import { MapData, PlayerId, Position, TerrainType, UnitDefinition } from './types';
 
 for (const t of terrainData) terrainRegistry.register(t as unknown as TerrainType);
 for (const u of unitData) unitRegistry.register(u as unknown as UnitDefinition);
@@ -18,13 +18,12 @@ const keys = (positions: Position[]) => positions.map(positionKey).sort();
 type Placement = [definitionId: string, owner: PlayerId, x: number, y: number];
 
 /** An open 15x15 map of plains, big enough that nothing here reaches the edge */
-function start(units: Placement[], gridType: GridType = 'hex') {
+function start(units: Placement[]) {
   const map: MapData = {
     id: 'weapons',
     name: 'weapons',
     width: 15,
     height: 15,
-    gridType,
     terrain: Array.from({ length: 15 }, () => Array(15).fill('plains')),
     buildings: [],
     units: units.map(([definitionId, owner, x, y]) => ({ definitionId, owner, position: p(x, y) })),
@@ -40,7 +39,7 @@ beforeEach(() => {
 
 const CENTER = p(7, 7);
 
-describe.each(['hex', 'square'] as const)('threat area on %s', gridType => {
+describe('threat area', () => {
   /** Tiles within `min`..`max` steps of the centre */
   const ring = (min: number, max: number, state: ReturnType<typeof start>['state']) => {
     const inner = new Set(keys(positionsInRange(CENTER, min - 1, state.grid)));
@@ -49,7 +48,7 @@ describe.each(['hex', 'square'] as const)('threat area on %s', gridType => {
 
   it('reaches move + range for weapons that fire after moving', () => {
     // Plumbliners: move 3, spike 1, rifle 1-2 (both fire after moving)
-    const { state, units: [unit] } = start([['plumbliner_squad', 1, 7, 7]], gridType);
+    const { state, units: [unit] } = start([['plumbliner_squad', 1, 7, 7]]);
     const reach = getReachableTiles(unit, state);
     expect(keys(getThreatTiles(unit, reach, state))).toEqual(ring(0, 5, state));
     expect(keys(getThreatTiles(unit, reach, state, 'auxiliary'))).toEqual(ring(0, 4, state));
@@ -58,7 +57,7 @@ describe.each(['hex', 'square'] as const)('threat area on %s', gridType => {
 
   it('reaches only from where artillery stands, outside its minimum range', () => {
     // Old Cough: missiles 3-5 can't fire after moving; crew gun 1 can
-    const { state, units: [unit] } = start([['old_cough', 1, 7, 7]], gridType);
+    const { state, units: [unit] } = start([['old_cough', 1, 7, 7]]);
     const reach = getReachableTiles(unit, state);
     expect(keys(getThreatTiles(unit, reach, state, 'special'))).toEqual(ring(3, 5, state));
     const move = unitRegistry.get('old_cough')!.movement.points;
@@ -66,7 +65,7 @@ describe.each(['hex', 'square'] as const)('threat area on %s', gridType => {
   });
 
   it('drops weapons that are out of ammo', () => {
-    const { state, units: [unit] } = start([['plumbliner_squad', 1, 7, 7]], gridType);
+    const { state, units: [unit] } = start([['plumbliner_squad', 1, 7, 7]]);
     unit.ammo = 0;
     const reach = getReachableTiles(unit, state);
     expect(keys(getThreatTiles(unit, reach, state, 'special'))).toEqual([]);

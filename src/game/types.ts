@@ -80,8 +80,8 @@ export type UnitKeyword = 'titanic' | 'strides' | 'shoves';
 
 // The tiles a unit covers (see footprint.ts)
 // - single: one tile
-// - trihex: the 3 hexes around a corner. Square maps use a 2x2 block instead
-// - flower: a hex and the 6 around it. Hex maps only
+// - trihex: the 3 hexes around a corner
+// - flower: a hex and the 6 around it
 export type Footprint = 'single' | 'trihex' | 'flower';
 
 // Combat model determines how damage affects unit effectiveness
@@ -169,7 +169,7 @@ export interface UnitDefinition {
   sprite: string;  // Sprite key for rendering
 
   // Shape on the grid (default: single). A trihex unit's position is the corner
-  // its three hexes share; on square maps, the top-left tile of its 2x2 block.
+  // its three hexes share.
   // A flower unit's position is its centre hex.
   footprint?: Footprint;
   // Units that stride: % of max HP dealt to each enemy ground unit they step over
@@ -274,9 +274,6 @@ export interface Tile {
   content: TileContent;     // Current occupant
 }
 
-// Board shape. Hexes are pointy-top with odd rows shifted half a tile right.
-export type GridType = 'square' | 'hex';
-
 // Complete map data loaded from JSON
 export interface MapData {
   id: string;
@@ -284,7 +281,6 @@ export interface MapData {
   description?: string; // Optional blurb shown on the map selection screen
   width: number;
   height: number;
-  gridType?: GridType; // Board shape, square if omitted
   fogOfWar?: boolean; // Optional flag to enable Fog of War for this map
   
   // 2D array of terrain IDs

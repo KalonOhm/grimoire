@@ -1,7 +1,6 @@
 {
   "id": "skirmish_1",
   "name": "The Crucible",
-  "gridType": "hex",
   "description": "Armies start in opposite corners of a rock-rimmed basin, with two river pools between them. A single bridge is the short way through; the flanks are longer but open, with forest and ruins to hide in and a mountain lookout on each side. All four factories start neutral: one near each HQ, and one in each empty corner. Fog of war is on.",
   "width": 17,
   "height": 13,

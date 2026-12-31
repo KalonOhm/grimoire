@@ -1,6 +1,6 @@
 import { Position, Unit, UnitDefinition, MovementType, GameState } from './types';
 import { terrainRegistry, unitHasKeyword, unitRegistry } from './registry';
-import { getUnitSize, getUnitTiles, getFootprintTiles, getEnteredTiles, footprintCenter, footprintInBounds, buildingAtTile } from './footprint';
+import { getUnitSize, getUnitTiles, getFootprintTiles, getEnteredTiles, footprintInBounds, buildingAtTile } from './footprint';
 import { isUnitVisible } from './vision';
 import { distance, neighbors, pathHeuristic, positionKey, samePosition, toPixel } from './grid';
 
@@ -170,7 +170,7 @@ function canLand(unit: Unit, definition: UnitDefinition, pos: Position, gameStat
 // PLANNING
 // ============================================================================
 // For units on several tiles, every position below is where the unit stands: a
-// hex vertex, or the top-left tile of its block on squares (see footprint.ts).
+// hex vertex, or the centre of its flower (see footprint.ts).
 
 type MoveSearch = Map<string, { pos: Position; cost: number }>;
 
@@ -249,7 +249,7 @@ function pathFromSearch(
       if (!previous || previous.cost >= current.cost) continue;
       const step = getStepCost(unit, definition, pos, current.pos, gameState, 'known');
       if (step === null || previous.cost + step !== current.cost) continue;
-      const score = pathHeuristic(pos, to, start, grid);
+      const score = pathHeuristic(pos, to, start);
       if (score < bestScore) {
         best = previous;
         bestScore = score;
@@ -395,7 +395,6 @@ export function planMoveEffects(unit: Unit, steps: Position[], gameState: GameSt
   const effects: MoveEffects = { trampled: [], shoved: [], crushedBuildingIds: [] };
   const definition = unitRegistry.get(unit.definitionId);
   if (!definition || steps.length === 0) return effects;
-  const { grid } = gameState;
   const size = getUnitSize(unit);
 
   const steppedOn = new Set<Unit>();
@@ -432,7 +431,7 @@ export function planMoveEffects(unit: Unit, steps: Position[], gameState: GameSt
     // Outermost first, so nobody takes the spot right behind someone nearer the edge
     const inTheWay = [...steppedOn]
       .filter(u => !dead.has(u) && getUnitTiles(u).some(t => taken.has(positionKey(t))))
-      .sort((a, b) => distance(b.position, end, grid) - distance(a.position, end, grid));
+      .sort((a, b) => distance(b.position, end) - distance(a.position, end));
 
     const isFree = (tile: Position) => {
       if (taken.has(positionKey(tile)) || buildingAtTile(gameState, tile.x, tile.y)) return false;
@@ -441,12 +440,12 @@ export function planMoveEffects(unit: Unit, steps: Position[], gameState: GameSt
       return !other || other === unit || dead.has(other) || (board === 'known' && !isUnitVisible(other, gameState));
     };
 
-    const center = footprintCenter(end, size, grid);
-    const before = footprintCenter(steps[steps.length - 2] ?? unit.position, size, grid);
+    const center = toPixel(end);
+    const before = toPixel(steps[steps.length - 2] ?? unit.position);
     for (const victim of inTheWay) {
       const moveType = unitRegistry.get(victim.definitionId)?.movement.type;
       // Straight out from the mover's centre; from right under it, the way it was going
-      const at = toPixel(victim.position, grid);
+      const at = toPixel(victim.position);
       const under = samePosition(victim.position, end);
       const aim = under
         ? { x: 2 * center.x - before.x, y: 2 * center.y - before.y }
@@ -455,8 +454,8 @@ export function planMoveEffects(unit: Unit, steps: Position[], gameState: GameSt
       let best = [Infinity, Infinity];
       for (const tile of gameState.map.flat()) {
         if (!moveType || !isFree(tile) || !canEndMoveOn(tile.terrainId, moveType)) continue;
-        const p = toPixel(tile, grid);
-        const score = [distance(victim.position, tile, grid), Math.hypot(p.x - aim.x, p.y - aim.y)];
+        const p = toPixel(tile);
+        const score = [distance(victim.position, tile), Math.hypot(p.x - aim.x, p.y - aim.y)];
         if (score[0] < best[0] || (score[0] === best[0] && score[1] < best[1])) {
           best = score;
           to = { x: tile.x, y: tile.y };

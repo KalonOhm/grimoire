@@ -116,7 +116,7 @@ export function createInitialState(mapData: MapData): GameState {
       let closestPlayer2Dist = Infinity;
       
       for (const unitData of mapData.units) {
-        const dist = distance(unitData.position, buildingData.position, grid);
+        const dist = distance(unitData.position, buildingData.position);
         if (unitData.owner === 1 && dist < closestPlayer1Dist) {
           closestPlayer1Dist = dist;
         }
@@ -1111,7 +1111,7 @@ class GameEngine {
 
     // The chosen weapon, or the best one for this target on 'auto' (checks
     // ammo, fire-after-move, range and armor). Nothing to fire: nothing happens
-    const weapon = getBestWeaponForTarget(attacker, defender, this.state, this.state.weaponChoice);
+    const weapon = getBestWeaponForTarget(attacker, defender, this.state.weaponChoice);
     if (!weapon) return;
 
     // Transition to resolve phase
@@ -1127,7 +1127,7 @@ class GameEngine {
         if (other.instanceId === defender.instanceId || other.owner === attacker.owner) continue;
         const otherDef = unitRegistry.get(other.definitionId);
         if (!otherDef || otherDef.category === 'aircraft') continue;
-        if (unitDistance(attacker, other, this.state.grid) !== 1) continue;
+        if (unitDistance(attacker, other) !== 1) continue;
         const damage = calculateDamage(attackerBeforeSwing, other, weapon, attackPosition, this.state);
         if (damage <= 0) continue;
         sweepHits.push({ unitId: other.instanceId, damage, destroyed: false });
@@ -1208,7 +1208,7 @@ class GameEngine {
 
     if (building.owner === unit.owner) return;
 
-    const isAdjacent = isUnitAdjacentToBuilding(unit, building, this.state.grid);
+    const isAdjacent = isUnitAdjacentToBuilding(unit, building);
     if (!isAdjacent) return;
 
     // An enemy Giant standing on it is contesting: no capture
@@ -1249,7 +1249,7 @@ class GameEngine {
     const building = this.state.buildings.get(buildingId);
     if (!building) return;
 
-    const isAdjacent = isUnitAdjacentToBuilding(unit, building, this.state.grid);
+    const isAdjacent = isUnitAdjacentToBuilding(unit, building);
     if (!isAdjacent) return;
 
     // Find all ENEMY units currently capturing this building
@@ -1318,7 +1318,7 @@ class GameEngine {
     for (const building of this.state.buildings.values()) {
       if (building.owner === unit.owner) continue;
 
-      const isAdjacent = isUnitAdjacentToBuilding(unit, building, this.state.grid);
+      const isAdjacent = isUnitAdjacentToBuilding(unit, building);
       if (!isAdjacent) continue;
 
       // An enemy Giant standing on it blocks the capture outright
@@ -1353,7 +1353,7 @@ class GameEngine {
     if (unit.hasActed) return false;
 
     for (const building of this.state.buildings.values()) {
-      const isAdjacent = isUnitAdjacentToBuilding(unit, building, this.state.grid);
+      const isAdjacent = isUnitAdjacentToBuilding(unit, building);
       if (!isAdjacent) continue;
 
       // Check if enemy is capturing this building
@@ -1394,7 +1394,7 @@ class GameEngine {
     let attackerDestroyed: boolean | undefined;
 
     if (!defenderDestroyed && canRetaliate(defender, attacker, defender.position, this.state!)) {
-      const retaliationWeapon = getBestRetaliationWeapon(defender, attacker, this.state!);
+      const retaliationWeapon = getBestRetaliationWeapon(defender, attacker);
       if (retaliationWeapon) {
         retaliationDamage = calculateDamage(defender, attacker, retaliationWeapon, defender.position, this.state!, true);
 
@@ -1613,7 +1613,7 @@ class GameEngine {
     const attackerDef = unitRegistry.get(attacker.definitionId);
     if (!attackerDef) return null;
 
-    const weapon = getBestWeaponForTarget(attacker, defender, this.state, this.state.weaponChoice);
+    const weapon = getBestWeaponForTarget(attacker, defender, this.state.weaponChoice);
     if (!weapon) return null;
 
     // Calculate attacker damage (with first-strike bonus)
@@ -1632,7 +1632,7 @@ class GameEngine {
     let defenderRetaliation: number | null = null;
 
     if (defenderCanRetaliate) {
-      const retaliationWeapon = getBestRetaliationWeapon(defender, attacker, this.state);
+      const retaliationWeapon = getBestRetaliationWeapon(defender, attacker);
       if (retaliationWeapon) {
         // Create a copy of defender with reduced HP for retaliation calculation
         const defenderAfterHit: Unit = {

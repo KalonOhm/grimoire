@@ -1,46 +1,37 @@
 // ============================================================================
 // FOOTPRINTS - units that cover more than one tile
 // ============================================================================
-// A footprint is a list of tile offsets from the unit's position (its anchor).
+// A footprint is the list of tiles a unit covers, worked out from its position.
 // A trihex unit's position is a hex vertex, and it covers the three hexes there.
-// On square maps it covers a 2x2 block (size 2) instead, with the anchor at its
-// top-left. Its "centre vertex" is the corner shared by those four tiles.
 // A flower unit's position is a hex, and it covers that and the 6 around it.
 // This file is only about shape: rules for big units hang off their keywords.
 
 import { Footprint, GameState, Position, Unit, Building } from './types';
 import { unitHasKeyword, unitRegistry } from './registry';
-import { Grid, PixelPoint, distance, fromPixel, hexVertexTiles, hexesAround, inBounds, isHexVertex, nearestVertex, positionKey, toPixel } from './grid';
+import { PixelPoint, distance, fromPixel, hexVertexTiles, hexesAround, inBounds, isHexVertex, nearestVertex, positionKey } from './grid';
 
+/** The size of a trihex footprint (3 hexes) */
+export const TRIHEX_SIZE = 2;
 /** The size of a flower footprint (7 hexes) */
 export const FLOWER_SIZE = 3;
 
-const FOOTPRINT_SIZES: Record<Footprint, number> = { single: 1, trihex: 2, flower: FLOWER_SIZE };
+const FOOTPRINT_SIZES: Record<Footprint, number> = { single: 1, trihex: TRIHEX_SIZE, flower: FLOWER_SIZE };
 
 /** A footprint's size: how many tiles it is across at its widest */
 export function footprintSize(footprint: Footprint = 'single'): number {
   return FOOTPRINT_SIZES[footprint];
 }
 
-/** Footprint size of a unit: 1 for single-tile units, 2 for 3 hexes (or 2x2), 3 for a flower */
+/** Footprint size of a unit: 1 for single-tile units, 2 for 3 hexes, 3 for a flower */
 export function getUnitSize(unit: Unit): number {
   return footprintSize(unitRegistry.get(unit.definitionId)?.footprint);
 }
 
-/** Tile offsets from the anchor for a footprint: a size x size block */
-function footprintOffsets(size: number): Position[] {
-  const offsets: Position[] = [];
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) offsets.push({ x, y });
-  }
-  return offsets;
-}
-
-/** Every tile covered by a footprint anchored at pos */
+/** Every tile covered by a footprint centred on pos */
 export function getFootprintTiles(pos: Position, size: number): Position[] {
   if (isHexVertex(pos)) return hexVertexTiles(pos);
   if (size === FLOWER_SIZE) return [{ x: pos.x, y: pos.y }, ...hexesAround(pos)];
-  return footprintOffsets(size).map(o => ({ x: pos.x + o.x, y: pos.y + o.y }));
+  return [pos];
 }
 
 export function getUnitTiles(unit: Unit): Position[] {
@@ -52,9 +43,9 @@ export function unitCovers(unit: Unit, x: number, y: number): boolean {
 }
 
 /** Where a unit of this size would stand if centred as near as possible to a pixel (may be off the board) */
-export function nearestStand(point: PixelPoint, size: number, grid: Grid): Position {
-  // Only 3 hexes and 2x2 blocks have a corner at their centre
-  return size === 2 ? nearestVertex(point, grid) : fromPixel(point, grid);
+export function nearestStand(point: PixelPoint, size: number): Position {
+  // Only three-hex units have a corner at their centre
+  return size === TRIHEX_SIZE ? nearestVertex(point) : fromPixel(point);
 }
 
 /** The tiles a footprint newly covers when it moves one step */
@@ -63,36 +54,27 @@ export function getEnteredTiles(from: Position, to: Position, size: number): Pos
   return getFootprintTiles(to, size).filter(t => !before.has(positionKey(t)));
 }
 
-/** Centre of a footprint in pixels (the centre vertex for bigger units) */
-export function footprintCenter(pos: Position, size: number, grid: Grid): PixelPoint {
-  const centers = getFootprintTiles(pos, size).map(t => toPixel(t, grid));
-  return {
-    x: centers.reduce((sum, c) => sum + c.x, 0) / centers.length,
-    y: centers.reduce((sum, c) => sum + c.y, 0) / centers.length,
-  };
-}
-
 /**
  * Grid distance between two footprints: the distance between their nearest
  * tiles (0 if they overlap).
  */
-export function footprintDistance(aPos: Position, aSize: number, bPos: Position, bSize: number, grid: Grid): number {
+export function footprintDistance(aPos: Position, aSize: number, bPos: Position, bSize: number): number {
   const bTiles = getFootprintTiles(bPos, bSize);
   let nearest = Infinity;
   for (const a of getFootprintTiles(aPos, aSize)) {
-    for (const b of bTiles) nearest = Math.min(nearest, distance(a, b, grid));
+    for (const b of bTiles) nearest = Math.min(nearest, distance(a, b));
   }
   return nearest;
 }
 
 /** Distance between two units */
-export function unitDistance(a: Unit, b: Unit, grid: Grid): number {
-  return footprintDistance(a.position, getUnitSize(a), b.position, getUnitSize(b), grid);
+export function unitDistance(a: Unit, b: Unit): number {
+  return footprintDistance(a.position, getUnitSize(a), b.position, getUnitSize(b));
 }
 
 /** True if a unit is next to a (1-tile) building */
-export function isUnitAdjacentToBuilding(unit: Unit, building: Building, grid: Grid): boolean {
-  return footprintDistance(unit.position, getUnitSize(unit), building.position, 1, grid) === 1;
+export function isUnitAdjacentToBuilding(unit: Unit, building: Building): boolean {
+  return footprintDistance(unit.position, getUnitSize(unit), building.position, 1) === 1;
 }
 
 /** Whether a footprint at pos fits inside the map */

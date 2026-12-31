@@ -49,8 +49,8 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] Tri-hex (Tollman and Sexton): stands on a hex vertex and covers its 3 hexes. `Position` has an optional `corner` (`top` / `bottom`), and maps give one for these units. Each step follows an edge to the next vertex: leaves 1 hex, enters 1, keeps 2, so the triangle flips. Movement points unchanged (Tollman 4, Sexton 5, about 2 hexes): they should feel chunky
 - [x] Tri-hex on the board: token in the shape of its hexes, one outline around all three, a ghost that flips with the cursor, and a smaller corner-to-corner move arrow
 - [x] Play-test tri-hex movement: 4-5 points feels good. They look slow but cover ground like infantry
-- [ ] Decide whether square maps go (Proving Grounds is the last one in the menu)
-- Map rule: three-hex units always span two rows, so bridges and gaps meant for the Bastion must be 2 hexes wide (`hex.test.ts` checks every unit on Hex Proving Grounds can cross its river)
+- [x] Square maps removed, with all their code: grid shapes, 2x2 footprints, `gridType`, the old Proving Grounds and the unused Crucible copy. Their tests were translated to hexes. Last version with squares: commit `1ce0b15`
+- Map rule: three-hex units always span two rows, so bridges and gaps meant for the Bastion must be 2 hexes wide (`hex.test.ts` checks every unit on Proving Grounds can cross its river)
 - [x] Flower: centre hex + ring of 6, moves by centre hex, each step enters 3 new hexes and costs the worst of them. Hex maps only
 - [x] Strider (light walker): `single` footprint, `mech` movement, no titanic keyword. Crosses rivers and mountains; its Arc Lance (1-2) is for hunting vehicles. Can be built in factories
 - [x] Bastion (super-heavy tank): `trihex`, `tread`, `titanic` but not `strides`. The rules are in and tested: enemy-held hexes and friendly vehicles block it, it passes friendly infantry (and they pass it), it crushes buildings and can be ambushed. A mobile fortress: its Breaker Cannon (2-5) can't fire after moving
@@ -61,8 +61,8 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] Every unit gets the dashed outline at its destination in the move preview, and the same stripes for its range. The corner diamonds for big units are gone
 
 ### Phase 6 - Hex test map & balance
-- [x] One small hex test map: Hex Proving Grounds (`hex_range.json`, 15x9) - armies left and right, mirrored across a river with a bridge, fog off
-- [x] Add Giants to Hex Proving Grounds (one of each per side, at the back)
+- [x] One small hex test map: Proving Grounds (`hex_range.json`, 15x9) - armies left and right, mirrored across a river with a bridge, fog off
+- [x] Add Giants to Proving Grounds (one of each per side, at the back)
 - [ ] Balance pass: hex areas are ~50% larger than square diamonds at the same radius - trim movement points, ranges, vision (mountain +3 bonus especially)
 - [x] The Crucible rebuilt for hexes (17x13): same idea (opposite corners, river pools, fog, neutral factories), now exactly the same for both sides when turned half way round. The square version is in git history (before this change)
 - [ ] Explore hex tactics: zone of control, flanking/support bonuses
@@ -139,7 +139,7 @@ The Ballast and the Unmoored are a start, not the limit. Aim for room for severa
 - [ ] Split the single "aircraft" armor class into several (e.g. light_aircraft / heavy_aircraft) - a Thrown Anvil is likely better armored than lighter flyers. Every weapon's damage_vs_armor table will need the new keys. → Roadmap: armor-class fallbacks remove that need
 
 ## Titanic Units (Giants)
-- [x] 2x2 footprint: position is the top-left tile, moves by its centre vertex (UI snaps the cursor to tile corners)
+- [x] Big footprints: 3 hexes around a corner or 7 around a centre (first built as 2x2 squares; the notes below that mention 4 tiles are from then)
 - [x] Each step enters two new tiles: both must be passable for `titanic_walker`; step costs the worse of the two
 - [x] Steps over any unit (friend or enemy) and walks through / stops on buildings; can only stop where its 4 tiles have no other units
 - [x] Crush: every building a Giant walks through or lands on takes a flat `crush_damage` (2 HP), once per move - including your own. Non-HQ buildings at 0 HP are wrecked into ruins; an HQ at 0 HP loses the game. Building HP: city 10, factory 15, HQ 20 (double a city)

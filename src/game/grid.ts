@@ -1,21 +1,19 @@
 // ============================================================================
 // GRID - everything that depends on the shape of the board
 // ============================================================================
-// Nothing outside this file should hard-code x ± 1 steps, Manhattan distance or
-// tile-to-pixel math. Every function that depends on the shape takes the Grid
-// it works on, which is either:
-// - square: 4 neighbours, Manhattan distance
-// - hex:    pointy-top hexes, 6 neighbours, odd rows shifted half a tile right
+// Nothing outside this file should hard-code steps between tiles, distances or
+// tile-to-pixel math. The board is made of pointy-top hexes with 6 neighbours,
+// and odd rows are shifted half a tile right.
 //
-// Positions are (column, row) on both, so map[y][x] and the map files work the
-// same way. Hex math that needs other coordinates converts inside this file.
+// Positions are (column, row), so map[y][x] and the map files read row by row.
+// Hex math that needs other coordinates converts inside this file.
 
-import { GridType, HexCorner, MapData, Position } from './types';
+import { HexCorner, MapData, Position } from './types';
 
-/** Width of a tile on screen in pixels (also the height of a square tile) */
+/** Width of a hex on screen in pixels */
 export const TILE_SIZE = 64;
 
-/** Height of a pointy-top hex whose width is TILE_SIZE */
+/** Height of a hex whose width is TILE_SIZE */
 const HEX_HEIGHT = (TILE_SIZE * 2) / Math.sqrt(3);
 
 /** Length of a hex's sides: how far apart neighbouring vertices are */
@@ -24,15 +22,10 @@ const HEX_SIDE = HEX_HEIGHT / 2;
 /** Vertical distance between hex rows, which overlap by a quarter of a hex */
 const HEX_ROW_HEIGHT = HEX_HEIGHT * 0.75;
 
-/** Board dimensions in tiles */
-export interface GridSize {
+/** The board's dimensions in tiles */
+export interface Grid {
   width: number;
   height: number;
-}
-
-/** The board's shape and dimensions */
-export interface Grid extends GridSize {
-  type: GridType;
 }
 
 /** A point on the board in pixels, measured from the board's top-left corner */
@@ -41,9 +34,9 @@ export interface PixelPoint {
   y: number;
 }
 
-/** The grid a map is played on: squares unless the map says otherwise */
-export function gridOf(mapData: Pick<MapData, 'gridType' | 'width' | 'height'>): Grid {
-  return { type: mapData.gridType ?? 'square', width: mapData.width, height: mapData.height };
+/** The grid a map is played on */
+export function gridOf({ width, height }: Pick<MapData, 'width' | 'height'>): Grid {
+  return { width, height };
 }
 
 /** Key for storing positions in Sets and Maps ("x,y", or "x,y,top" for a hex vertex) */
@@ -55,11 +48,11 @@ export function samePosition(a: Position, b: Position): boolean {
   return a.x === b.x && a.y === b.y && a.corner === b.corner;
 }
 
-export function inBounds(pos: Position, grid: GridSize): boolean {
+export function inBounds(pos: Position, grid: Grid): boolean {
   return pos.x >= 0 && pos.y >= 0 && pos.x < grid.width && pos.y < grid.height;
 }
 
-/** 1 for odd rows, which hex grids shift half a tile right; 0 for even ones */
+/** 1 for odd rows, which are shifted half a tile right; 0 for even ones */
 function rowParity(y: number): number {
   return y & 1; // unlike y % 2, also right for negative rows
 }
@@ -71,11 +64,7 @@ function rowParity(y: number): number {
  */
 export function neighbors(pos: Position, grid: Grid): Position[] {
   if (isHexVertex(pos)) return hexVertexNeighbors(pos, grid);
-  const { x, y } = pos;
-  const around = grid.type === 'hex'
-    ? hexesAround(pos)
-    : [{ x: x + 1, y }, { x: x - 1, y }, { x, y: y + 1 }, { x, y: y - 1 }];
-  return around.filter(p => inBounds(p, grid));
+  return hexesAround(pos).filter(p => inBounds(p, grid));
 }
 
 /** The six hexes touching a hex (may be off the board), in the order of `neighbors` */
@@ -90,25 +79,21 @@ export function hexesAround({ x, y }: Position): Position[] {
 }
 
 /** Number of steps between two tiles, ignoring terrain */
-export function distance(a: Position, b: Position, grid: Grid): number {
-  const rows = Math.abs(a.y - b.y);
-  if (grid.type === 'hex') {
-    // Axial coordinates: rows stay, columns run along the slanted axis
-    const q = (p: Position) => p.x - (p.y - rowParity(p.y)) / 2;
-    const dq = q(a) - q(b);
-    return (Math.abs(dq) + rows + Math.abs(dq + a.y - b.y)) / 2;
-  }
-  return Math.abs(a.x - b.x) + rows;
+export function distance(a: Position, b: Position): number {
+  // Axial coordinates: rows stay, columns run along the slanted axis
+  const q = (p: Position) => p.x - (p.y - rowParity(p.y)) / 2;
+  const dq = q(a) - q(b);
+  return (Math.abs(dq) + Math.abs(a.y - b.y) + Math.abs(dq + a.y - b.y)) / 2;
 }
 
 /** Every tile on the board within `range` steps of the tile `center`, including it */
 export function positionsInRange(center: Position, range: number, grid: Grid): Position[] {
   const positions: Position[] = [];
-  // A step changes the row and the column by at most 1 on either shape
+  // A step changes the row and the column by at most 1
   for (let y = center.y - range; y <= center.y + range; y++) {
     for (let x = center.x - range; x <= center.x + range; x++) {
       const pos = { x, y };
-      if (inBounds(pos, grid) && distance(center, pos, grid) <= range) positions.push(pos);
+      if (inBounds(pos, grid) && distance(center, pos) <= range) positions.push(pos);
     }
   }
   return positions;
@@ -118,19 +103,19 @@ export function positionsInRange(center: Position, range: number, grid: Grid): P
  * Estimate of the cost from `pos` to `to`. The small extra term prefers
  * tiles near the straight line from `from`, so equally cheap paths look direct.
  */
-export function pathHeuristic(pos: Position, from: Position, to: Position, grid: Grid): number {
+export function pathHeuristic(pos: Position, from: Position, to: Position): number {
   if (isHexVertex(pos)) {
     // Vertex steps zigzag, so go by how far it is on screen, in steps
-    const [p, a, b] = [pos, from, to].map(v => toPixel(v, grid));
+    const [p, a, b] = [pos, from, to].map(v => toPixel(v));
     const offLine = Math.abs((p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y));
     return (Math.hypot(p.x - b.x, p.y - b.y) + offLine * 0.001) / HEX_SIDE;
   }
   // Where a position sits across the board, in tiles
-  const across = (p: Position) => (grid.type === 'hex' ? p.x + rowParity(p.y) / 2 : p.x);
+  const across = (p: Position) => p.x + rowParity(p.y) / 2;
   const crossProduct = Math.abs(
     (across(pos) - across(to)) * (from.y - to.y) - (across(from) - across(to)) * (pos.y - to.y)
   );
-  return distance(pos, to, grid) + crossProduct * 0.001;
+  return distance(pos, to) + crossProduct * 0.001;
 }
 
 // ----------------------------------------------------------------------------
@@ -138,74 +123,55 @@ export function pathHeuristic(pos: Position, from: Position, to: Position, grid:
 // ----------------------------------------------------------------------------
 
 /** Size of the whole board in pixels */
-export function boardPixelSize(grid: Grid): GridSize {
-  if (grid.type === 'hex') {
-    return {
-      width: (grid.width + (grid.height > 1 ? 0.5 : 0)) * TILE_SIZE,
-      height: (grid.height - 1) * HEX_ROW_HEIGHT + HEX_HEIGHT,
-    };
-  }
-  return { width: grid.width * TILE_SIZE, height: grid.height * TILE_SIZE };
+export function boardPixelSize(grid: Grid): { width: number; height: number } {
+  return {
+    width: (grid.width + (grid.height > 1 ? 0.5 : 0)) * TILE_SIZE,
+    height: (grid.height - 1) * HEX_ROW_HEIGHT + HEX_HEIGHT,
+  };
 }
 
 /** Where a position is in pixels: the centre of a tile, or the hex vertex itself */
-export function toPixel(pos: Position, grid: Grid): PixelPoint {
-  if (grid.type === 'hex') {
-    // A vertex is straight above or below the centre of the hex that names it
-    const dy = pos.corner === 'top' ? -HEX_SIDE : pos.corner === 'bottom' ? HEX_SIDE : 0;
-    return {
-      x: (pos.x + 0.5 + rowParity(pos.y) / 2) * TILE_SIZE,
-      y: pos.y * HEX_ROW_HEIGHT + HEX_HEIGHT / 2 + dy,
-    };
-  }
-  return { x: (pos.x + 0.5) * TILE_SIZE, y: (pos.y + 0.5) * TILE_SIZE };
+export function toPixel(pos: Position): PixelPoint {
+  // A vertex is straight above or below the centre of the hex that names it
+  const dy = pos.corner === 'top' ? -HEX_SIDE : pos.corner === 'bottom' ? HEX_SIDE : 0;
+  return {
+    x: (pos.x + 0.5 + rowParity(pos.y) / 2) * TILE_SIZE,
+    y: pos.y * HEX_ROW_HEIGHT + HEX_HEIGHT / 2 + dy,
+  };
 }
 
 /** The tile containing a pixel (may be off the board) */
-export function fromPixel(point: PixelPoint, grid: Grid): Position {
-  if (grid.type === 'hex') {
-    // Fractional cube coordinates (q + r + s = 0), rounded to the nearest hex:
-    // round all three, then recompute the one that moved most from the others
-    const r = (point.y - HEX_HEIGHT / 2) / HEX_ROW_HEIGHT;
-    const q = point.x / TILE_SIZE - 0.5 - r / 2;
-    const s = -q - r;
-    let col = Math.round(q);
-    let row = Math.round(r);
-    const dq = Math.abs(col - q);
-    const dr = Math.abs(row - r);
-    const ds = Math.abs(Math.round(s) - s);
-    if (dq > dr && dq > ds) col = -row - Math.round(s);
-    else if (dr > ds) row = -col - Math.round(s);
-    return { x: col + (row - rowParity(row)) / 2 + 0, y: row + 0 }; // + 0 turns -0 into 0
-  }
-  return { x: Math.floor(point.x / TILE_SIZE), y: Math.floor(point.y / TILE_SIZE) };
+export function fromPixel(point: PixelPoint): Position {
+  // Fractional cube coordinates (q + r + s = 0), rounded to the nearest hex:
+  // round all three, then recompute the one that moved most from the others
+  const r = (point.y - HEX_HEIGHT / 2) / HEX_ROW_HEIGHT;
+  const q = point.x / TILE_SIZE - 0.5 - r / 2;
+  const s = -q - r;
+  let col = Math.round(q);
+  let row = Math.round(r);
+  const dq = Math.abs(col - q);
+  const dr = Math.abs(row - r);
+  const ds = Math.abs(Math.round(s) - s);
+  if (dq > dr && dq > ds) col = -row - Math.round(s);
+  else if (dr > ds) row = -col - Math.round(s);
+  return { x: col + (row - rowParity(row)) / 2 + 0, y: row + 0 }; // + 0 turns -0 into 0
 }
 
 /**
- * The corners of a tile's outline in pixels, clockwise from the top
- * (top-left for squares). Neighbouring tiles share corners exactly.
+ * The corners of a tile's outline in pixels, clockwise from the top.
+ * Neighbouring tiles share corners exactly.
  */
-export function tileCorners(pos: Position, grid: Grid): PixelPoint[] {
-  const c = toPixel(pos, grid);
-  if (grid.type === 'hex') {
-    const halfWidth = TILE_SIZE / 2;
-    const half = HEX_HEIGHT / 2;
-    const quarter = HEX_HEIGHT / 4;
-    return [
-      { x: c.x, y: c.y - half },
-      { x: c.x + halfWidth, y: c.y - quarter },
-      { x: c.x + halfWidth, y: c.y + quarter },
-      { x: c.x, y: c.y + half },
-      { x: c.x - halfWidth, y: c.y + quarter },
-      { x: c.x - halfWidth, y: c.y - quarter },
-    ];
-  }
-  const half = TILE_SIZE / 2;
+export function tileCorners(pos: Position): PixelPoint[] {
+  const c = toPixel(pos);
+  const halfWidth = TILE_SIZE / 2;
+  const quarter = HEX_HEIGHT / 4;
   return [
-    { x: c.x - half, y: c.y - half },
-    { x: c.x + half, y: c.y - half },
-    { x: c.x + half, y: c.y + half },
-    { x: c.x - half, y: c.y + half },
+    { x: c.x, y: c.y - HEX_SIDE },
+    { x: c.x + halfWidth, y: c.y - quarter },
+    { x: c.x + halfWidth, y: c.y + quarter },
+    { x: c.x, y: c.y + HEX_SIDE },
+    { x: c.x - halfWidth, y: c.y + quarter },
+    { x: c.x - halfWidth, y: c.y - quarter },
   ];
 }
 
@@ -248,17 +214,17 @@ function hexVertexNeighbors(vertex: HexVertex, grid: Grid): HexVertex[] {
 }
 
 /** The hex vertex nearest to a pixel (may be off the board) */
-function nearestHexVertex(point: PixelPoint, grid: Grid): HexVertex {
+export function nearestVertex(point: PixelPoint): HexVertex {
   // The nearest vertex is a corner of the hex under the point, and each of its
   // corners is named by that hex or one next to it
-  const under = fromPixel(point, grid);
+  const under = fromPixel(point);
   let best: HexVertex = { ...under, corner: 'top' };
   let bestGap = Infinity;
   for (let y = under.y - 1; y <= under.y + 1; y++) {
     for (let x = under.x - 1; x <= under.x + 1; x++) {
       for (const corner of ['top', 'bottom'] as const) {
         const vertex: HexVertex = { x, y, corner };
-        const p = toPixel(vertex, grid);
+        const p = toPixel(vertex);
         const gap = Math.hypot(p.x - point.x, p.y - point.y);
         if (gap < bestGap) {
           best = vertex;
@@ -270,26 +236,13 @@ function nearestHexVertex(point: PixelPoint, grid: Grid): HexVertex {
   return best;
 }
 
-/**
- * The tile corner (vertex) nearest to a pixel, as the position of a trihex unit
- * centred on it. On squares that is the tile up and to the left of the corner,
- * the anchor of the unit's 2x2 block. May be off the board.
- */
-export function nearestVertex(point: PixelPoint, grid: Grid): Position {
-  if (grid.type === 'hex') return nearestHexVertex(point, grid);
-  return {
-    x: Math.round(point.x / TILE_SIZE) - 1,
-    y: Math.round(point.y / TILE_SIZE) - 1,
-  };
-}
-
 /** The outline around a group of touching tiles in pixels, clockwise, without the sides they share */
-export function tilesOutline(tiles: Position[], grid: Grid): PixelPoint[] {
+export function tilesOutline(tiles: Position[]): PixelPoint[] {
   const key = (p: PixelPoint) => `${Math.round(p.x)},${Math.round(p.y)}`;
   // Every side as start -> end. Neighbours run along a shared side in opposite directions
   const sides = new Map<string, { from: PixelPoint; to: PixelPoint }>();
   for (const tile of tiles) {
-    const corners = tileCorners(tile, grid);
+    const corners = tileCorners(tile);
     corners.forEach((from, i) => {
       const to = corners[(i + 1) % corners.length];
       if (!sides.delete(`${key(to)} ${key(from)}`)) sides.set(`${key(from)} ${key(to)}`, { from, to });

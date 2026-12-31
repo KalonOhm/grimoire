@@ -39,7 +39,7 @@ export function CombatPreviewPanel({ state, hoveredTile }: CombatPreviewPanelPro
   if (defender.owner === attacker.owner) return null;
 
   // Use the same weapon selection logic as combat
-  const weapon = getBestWeaponForTarget(attacker, defender, state, state.weaponChoice);
+  const weapon = getBestWeaponForTarget(attacker, defender, state.weaponChoice);
   if (!weapon) return null;
   
   const validTargets = getValidTargets(attacker, weapon, attacker.position, state);
@@ -51,7 +51,7 @@ export function CombatPreviewPanel({ state, hoveredTile }: CombatPreviewPanelPro
 
   // Calculate position below selected unit
   const size = getUnitSize(attacker);
-  const attackerCenter = toPixel(attacker.position, state.grid);
+  const attackerCenter = toPixel(attacker.position);
 
   return (
     <div 
@@ -59,7 +59,7 @@ export function CombatPreviewPanel({ state, hoveredTile }: CombatPreviewPanelPro
       style={{
         left: attackerCenter.x,
         // Units on several hexes reach further down from their centre
-        top: attackerCenter.y + (state.grid.type === 'hex' && size > 1 ? TILE_SIZE * (size === 2 ? 1.2 : 1.5) : TILE_SIZE / 2),
+        top: attackerCenter.y + TILE_SIZE * [0.5, 1.2, 1.5][size - 1],
       }}
     >
       <div className="combat-preview-row weapon-name">

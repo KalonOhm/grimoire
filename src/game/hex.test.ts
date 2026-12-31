@@ -33,7 +33,6 @@ function hexMap(units: Placement[], extra: Partial<MapData> = {}): MapData {
     name: 'hex',
     width: 9,
     height: 9,
-    gridType: 'hex',
     terrain: Array.from({ length: 9 }, () => Array(9).fill('plains')),
     buildings: [],
     units: units.map(([definitionId, owner, x, y, corner]) => ({
@@ -147,34 +146,25 @@ describe('loading maps', () => {
     return loadAllData();
   }
 
-  it('accepts hex maps and maps without a gridType', async () => {
-    const hex = hexMap([['featherweight_squad', 1, 0, 0]]);
-    const { gridType: _, ...plain } = { ...hex, id: 'plain' };
-    expect(await load(hex, plain)).toEqual({ success: true, errors: [], warnings: [] });
-    expect(mapRegistry.get('hex')?.gridType).toBe('hex');
+  it('accepts a good map', async () => {
+    expect(await load(hexMap([['featherweight_squad', 1, 0, 0]]))).toEqual({ success: true, errors: [], warnings: [] });
+    expect(mapRegistry.has('hex')).toBe(true);
   });
 
-  it('accepts the hex maps in the game', async () => {
+  it('accepts the maps in the game', async () => {
     expect((await load(hexRange, weighingGround, crucible)).warnings).toEqual([]);
   });
 
-  it('keeps the Colossus off square maps', async () => {
-    const square = { ...hexMap([['colossus', 1, 4, 4]]), id: 'square', gridType: 'square' };
-    expect((await load(square, hexMap([]))).warnings).toEqual(['square: colossus can only be used on hex maps']);
-  });
-
-  it('rejects unknown grid types, and corners missing or out of place', async () => {
+  it('rejects corners missing or out of place', async () => {
     const good = hexMap([]);
     const { warnings } = await load(
       good,
-      { ...good, id: 'typo', gridType: 'hexagon' },
       { ...hexMap([['tollman', 1, 2, 2]]), id: 'giants' },
       { ...hexMap([['featherweight_squad', 1, 2, 2, 'top']]), id: 'scouts' },
       { ...hexMap([['tollman', 1, 2, 0, 'top']]), id: 'edge' },
       { ...hexMap([['tollman', 1, 2, 2, 'top']]), id: 'fine' }
     );
     expect(warnings).toEqual([
-      'typo: unknown gridType "hexagon"',
       'giants: tollman at (2,2) needs a corner, "top" or "bottom"',
       "scouts: featherweight_squad at (2,2,top) can't have a corner",
       'edge: unit tollman at (2,0,top) goes off the map',
@@ -364,7 +354,7 @@ describe('the Colossus', () => {
       const [x, y] = key.split(',').map(Number);
       expect(state.map[y][x].content).toEqual({ type: 'unit', unitId: id });
     }
-    expect(distance(friend.position, p(4, 5), state.grid)).toBeLessThanOrEqual(2);
+    expect(distance(friend.position, p(4, 5))).toBeLessThanOrEqual(2);
   });
 
   it('does exactly what the preview says, pushing units straight out', () => {

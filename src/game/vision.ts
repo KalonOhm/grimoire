@@ -76,7 +76,7 @@ export function isUnitVisible(unit: Unit, state: GameState): boolean {
       // Must be adjacent (distance 1) or on the same tile (distance 0) to be seen
       for (const friendlyUnit of state.units.values()) {
         if (friendlyUnit.owner === state.activePlayer) {
-          if (unitDistance(friendlyUnit, unit, state.grid) <= 1) {
+          if (unitDistance(friendlyUnit, unit) <= 1) {
             return true;
           }
         }

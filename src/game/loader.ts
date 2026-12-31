@@ -1,6 +1,6 @@
 import { UnitDefinition, TerrainType, MapData } from './types';
 import { unitRegistry, terrainRegistry, mapRegistry, validateUnitDefinition } from './registry';
-import { FLOWER_SIZE, footprintSize, getFootprintTiles } from './footprint';
+import { TRIHEX_SIZE, footprintSize, getFootprintTiles } from './footprint';
 import { inBounds, positionKey } from './grid';
 
 interface LoadResult {
@@ -83,11 +83,6 @@ function validateMap(mapData: MapData, source: string): string[] {
     return errors;
   }
 
-  const gridType = mapData.gridType ?? 'square';
-  if (gridType !== 'square' && gridType !== 'hex') {
-    errors.push(`${label}: unknown gridType "${gridType}"`);
-  }
-
   for (let y = 0; y < mapData.height; y++) {
     for (let x = 0; x < mapData.width; x++) {
       const terrainId = mapData.terrain[y]?.[x];
@@ -118,20 +113,14 @@ function validateMap(mapData: MapData, source: string): string[] {
     if (!definition) {
       errors.push(`${label}: unknown unit "${unitPlacement.definitionId}"`);
     }
-    // Trihex units cover a 2x2 block on square maps, with position as its top-left tile
     const size = footprintSize(definition?.footprint);
-    if (size === FLOWER_SIZE && gridType !== 'hex') {
-      errors.push(`${label}: ${unitPlacement.definitionId} can only be used on hex maps`);
+    // Three-hex units stand on a corner, so the map has to say which
+    const { corner } = unitPlacement.position;
+    if (size === TRIHEX_SIZE && corner !== 'top' && corner !== 'bottom') {
+      errors.push(`${label}: ${unitPlacement.definitionId} at (${positionKey(unitPlacement.position)}) needs a corner, "top" or "bottom"`);
       continue;
     }
-    // On hexes they stand on a corner instead, so the map has to say which
-    const { corner } = unitPlacement.position;
-    if (size === 2 && gridType === 'hex') {
-      if (corner !== 'top' && corner !== 'bottom') {
-        errors.push(`${label}: ${unitPlacement.definitionId} at (${positionKey(unitPlacement.position)}) needs a corner, "top" or "bottom"`);
-        continue;
-      }
-    } else if (corner !== undefined) {
+    if (size !== TRIHEX_SIZE && corner !== undefined) {
       errors.push(`${label}: ${unitPlacement.definitionId} at (${positionKey(unitPlacement.position)}) can't have a corner`);
       continue;
     }

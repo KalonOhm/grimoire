@@ -1,8 +1,7 @@
 {
   "id": "weighing_ground",
   "name": "The Weighing Ground",
-  "gridType": "hex",
-  "description": "A big hex map for the biggest units. Each side has a Colossus covering seven hexes in front of its HQ, both giants and a full supporting force. A river splits the map: walkers wade it anywhere, while tanks need the wide bridge in the middle. Two neutral cities near the river on each bank are up for capture. Fog of war is off.",
+  "description": "A big map for the biggest units. Each side has a Colossus covering seven hexes in front of its HQ, both giants and a full supporting force. A river splits the map: walkers wade it anywhere, while tanks need the wide bridge in the middle. Two neutral cities near the river on each bank are up for capture. Fog of war is off.",
   "width": 19,
   "height": 13,
   "fogOfWar": false,

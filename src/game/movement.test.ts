@@ -6,16 +6,17 @@ import { eventBus } from './events';
 import { extendPath, findPath, getBlockedTiles, getPathCost, getReachableTiles, isLegalPath, walkPath } from './movement';
 import { positionKey } from './grid';
 import { terrainRegistry, unitRegistry } from './registry';
-import { GameState, MapData, PlayerId, Position, TerrainType, Unit, UnitDefinition } from './types';
+import { GameState, HexCorner, MapData, PlayerId, Position, TerrainType, Unit, UnitDefinition } from './types';
 
 for (const t of terrainData) terrainRegistry.register(t as unknown as TerrainType);
 for (const u of unitData) unitRegistry.register(u as unknown as UnitDefinition);
 
 const TERRAIN: Record<string, string> = { '.': 'plains', F: 'forest', M: 'mountain', '#': 'impassable' };
 
-type Placement = [definitionId: string, owner: PlayerId, x: number, y: number];
+type Placement = [definitionId: string, owner: PlayerId, x: number, y: number, corner?: HexCorner];
 
 const p = (x: number, y: number): Position => ({ x, y });
+const v = (x: number, y: number, corner: HexCorner): Position => ({ x, y, corner });
 const keys = (positions: Position[]) => positions.map(positionKey).sort();
 
 /** Start a game on a small map; the first unit listed is returned as the mover */
@@ -28,7 +29,9 @@ function setup(rows: string[], placements: Placement[], fogOfWar = true): { stat
     fogOfWar,
     terrain: rows.map(row => [...row].map(c => TERRAIN[c])),
     buildings: [],
-    units: placements.map(([definitionId, owner, x, y]) => ({ definitionId, owner, position: { x, y } })),
+    units: placements.map(([definitionId, owner, x, y, corner]) => ({
+      definitionId, owner, position: corner ? v(x, y, corner) : p(x, y),
+    })),
   } as unknown as MapData);
   const state = gameEngine.getState()!;
   const units = [...state.units.values()];
@@ -54,7 +57,7 @@ describe('planning', () => {
     const { state, units } = setup(
       ['.......', '..F.M..', '.......', '..#....', '.......', '.......'],
       [['iron_sow', 1, 0, 0], ['featherweight_squad', 1, 1, 0], ['thrown_anvil', 1, 0, 2],
-        ['tollman', 1, 0, 4], ['plumbliner_squad', 2, 3, 0], ['old_cough', 2, 3, 2]],
+        ['tollman', 1, 1, 4, 'top'], ['plumbliner_squad', 2, 3, 0], ['old_cough', 2, 3, 2]],
       false
     );
     for (const unit of units.filter(u => u.owner === 1)) {
@@ -68,10 +71,13 @@ describe('planning', () => {
   });
 
   it('goes around costly terrain when that is cheaper', () => {
-    const { state, unit } = setup(['.F.', '...'], [['iron_sow', 1, 0, 0]], false);
-    expect(findPath(unit, p(2, 0), state)).toHaveLength(2); // forest 3 + 1 ties the detour at 4
-    const mountain = setup(['.M.', '...'], [['iron_sow', 1, 0, 0]], false);
-    expect(findPath(mountain.unit, p(2, 0), mountain.state)).toEqual([p(0, 1), p(1, 1), p(2, 1), p(2, 0)]);
+    // Three plain hexes beat a forest (3 for tanks) and one plain, and a mountain can't be crossed
+    for (const row of ['.F.', '.M.']) {
+      const { state, unit } = setup([row, '...'], [['iron_sow', 1, 0, 0]], false);
+      expect(findPath(unit, p(2, 0), state)).toEqual([p(0, 1), p(1, 1), p(2, 0)]);
+    }
+    const clear = setup(['...', '...'], [['iron_sow', 1, 0, 0]], false);
+    expect(findPath(clear.unit, p(2, 0), clear.state)).toEqual([p(1, 0), p(2, 0)]);
   });
 
   it('blocks tanks with visible enemy infantry', () => {
@@ -127,10 +133,10 @@ describe('drawn paths', () => {
   });
 
   it('works for Giants', () => {
-    const { state, unit } = setup(['......', '......', '......', '......', '......'], [['tollman', 1, 0, 0]], false);
-    const trail = [p(0, 1), p(0, 2), p(1, 2), p(2, 2)];
+    const { state, unit } = setup(['......', '......', '......', '......', '......'], [['tollman', 1, 1, 2, 'top']], false);
+    const trail = [v(1, 1, 'bottom'), v(2, 2, 'top'), v(2, 1, 'bottom')];
     expect(draw(unit, state, ...trail)).toEqual(trail);
-    expect(draw(unit, state, ...trail, p(0, 1))).toEqual([p(0, 1)]);
+    expect(draw(unit, state, ...trail, trail[0])).toEqual([trail[0]]);
   });
 
   it('is what the unit walks, and survives the cursor leaving the highlight', () => {
@@ -162,18 +168,18 @@ describe('submitted paths', () => {
   it('rejects illegal ones', () => {
     const { state, unit } = setup(
       ['......', '.#....'],
-      [['featherweight_squad', 1, 0, 0], ['plumbliner_squad', 1, 2, 0], ['plumbliner_squad', 2, 3, 1]],
+      [['featherweight_squad', 1, 0, 0], ['plumbliner_squad', 1, 2, 0], ['plumbliner_squad', 2, 2, 1]],
       false
     );
     const illegal: Record<string, Position[]> = {
       empty: [],
       jump: [p(1, 0), p(3, 0)],
-      diagonal: [p(1, 0), p(2, 1)],
+      'not touching': [p(1, 0), p(2, 1)],
       'blocked terrain': [p(0, 1), p(1, 1)],
       'off the map': [p(-1, 0)],
       'too far': [p(1, 0), p(2, 0), p(3, 0), p(4, 0), p(5, 0)],
       'ends on a friend': [p(1, 0), p(2, 0)],
-      'through an enemy': [p(1, 0), p(2, 0), p(2, 1), p(3, 1), p(4, 1)],
+      'through an enemy': [p(1, 0), p(2, 0), p(2, 1), p(3, 1)],
     };
     for (const [name, path] of Object.entries(illegal)) {
       expect(isLegalPath(unit, path, state), name).toBe(false);
@@ -243,15 +249,15 @@ describe('ambush', () => {
 
   it('never stops Giants, which trample what they step on', () => {
     const { state, unit, units } = setup(
-      ['.......', '....F..'],
-      [['tollman', 1, 0, 0], ['plumbliner_squad', 2, 4, 1]]
+      ['......', '...F..', '......'],
+      [['tollman', 1, 1, 2, 'top'], ['plumbliner_squad', 2, 3, 1]]
     );
     const enemy = units[1];
-    expect(getReachableTiles(unit, state)).toContainEqual(p(4, 0)); // hidden, so shown as free
-    const full = enemy.currentHp;
-    move(unit, [p(1, 0), p(2, 0), p(3, 0), p(4, 0)]);
-    expect(unit.position).toEqual(p(2, 0)); // the last spot clear of the enemy
+    const path = [v(1, 1, 'bottom'), v(2, 2, 'top'), v(2, 1, 'bottom'), v(3, 2, 'top')];
+    expect(getReachableTiles(unit, state)).toContainEqual(path[3]); // hidden, so shown as free
+    move(unit, path);
+    expect(unit.position).toEqual(path[2]); // the last spot clear of the enemy
     expect(unit.hasActed).toBe(false);
-    expect(enemy.currentHp).toBe(full); // never stepped on, since the walk ended before it
+    expect(enemy.currentHp).toBe(enemy.maxHp); // never stepped on, since the walk ended before it
   });
 });

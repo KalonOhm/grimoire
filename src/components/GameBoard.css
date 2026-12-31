@@ -275,18 +275,6 @@
   padding: 0 4px;
 }
 
-/* Titanic (2x2) units */
-
-.unit-titanic {
-  border-width: 3px;
-  border-radius: 10px;
-  z-index: 11;
-}
-
-.unit-titanic .unit-letter {
-  font-size: 26px;
-}
-
 /* Units on several hexes: the token is the shape of its hexes */
 .unit-hexes {
   border: none;
