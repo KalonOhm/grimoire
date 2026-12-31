@@ -2,7 +2,7 @@
 // GAME ENGINE - Core game logic and state machine
 // ============================================================================
 // This file is framework-agnostic. It contains all game rules and state
-// management. Phaser and React only interact with it through the EventBus.
+// management. The UI only interacts with it through the EventBus.
 
 import {
   GameState,
@@ -21,10 +21,11 @@ import {
 } from './types';
 import { eventBus } from './events';
 import { unitRegistry, initializeArmorClasses } from './registry';
-import { getReachableTiles, getAdjacentBlockedTiles, findPath, getMovementCostTo, getAdjacentTiles, canEndMoveOn, isAerialMoveType, canFootprintLand, getFootprintStepCost } from './movement';
-import { getUnitSize, getFootprintTiles, placeUnitOnMap, clearUnitFromMap, isUnitAdjacentToBuilding, unitDistance, buildingAtTile, titanOnBuilding } from './footprint';
-import { calculateDamage, canRetaliate, getBestRetaliationWeapon, getBestWeaponForTarget, getAllValidTargetsInRange } from './combat';
-import { updateVision, isUnitVisible } from './vision';
+import { getReachableTiles, getBlockedTiles, findPath, extendPath, isLegalPath, walkPath, planMoveEffects, canEndMoveOn } from './movement';
+import { getUnitTiles, placeUnitOnMap, clearUnitFromMap, isUnitAdjacentToBuilding, unitDistance, titanOnBuilding } from './footprint';
+import { distance, gridOf, neighbors, samePosition } from './grid';
+import { calculateDamage, canRetaliate, getFlankingBonus, getBestRetaliationWeapon, getBestWeaponForTarget, getAllValidTargetsInRange, weaponChoices } from './combat';
+import { updateVision } from './vision';
 
 // ============================================================================
 // INSTANCE ID GENERATION
@@ -82,6 +83,8 @@ const BUILDING_INCOME: Record<BuildingType, number> = {
  * Called once at game start to instantiate all entities.
  */
 export function createInitialState(mapData: MapData): GameState {
+  const grid = gridOf(mapData);
+
   // Build the tile grid from terrain data
   const map: Tile[][] = [];
 
@@ -113,8 +116,7 @@ export function createInitialState(mapData: MapData): GameState {
       let closestPlayer2Dist = Infinity;
       
       for (const unitData of mapData.units) {
-        const dist = Math.abs(unitData.position.x - buildingData.position.x) + 
-                     Math.abs(unitData.position.y - buildingData.position.y);
+        const dist = distance(unitData.position, buildingData.position);
         if (unitData.owner === 1 && dist < closestPlayer1Dist) {
           closestPlayer1Dist = dist;
         }
@@ -167,9 +169,8 @@ export function createInitialState(mapData: MapData): GameState {
 
     units.set(instanceId, unit);
 
-    // Mark every tile the unit covers (4 for titanic units)
-    const size = definition.footprint ?? 1;
-    for (const t of getFootprintTiles(unitData.position, size)) {
+    // Mark every tile the unit covers
+    for (const t of getUnitTiles(unit)) {
       if (map[t.y] && map[t.y][t.x]) {
         map[t.y][t.x].content = { type: 'unit', unitId: instanceId };
       }
@@ -189,10 +190,12 @@ export function createInitialState(mapData: MapData): GameState {
     units,
     buildings,
     map,
+    grid,
     selectedUnitId: null,
     selectedBuildingId: null,
     movePreview: null,
     attackPreview: null,
+    weaponChoice: 'auto',
     buildPreview: null,
     winner: null,
   };
@@ -333,18 +336,19 @@ class GameEngine {
       factory: 5,
       city: 2,
     };
-    const mapHeight = this.state.map.length;
-    const mapWidth = this.state.map[0]?.length || 0;
+    const { grid } = this.state;
 
-    // Each unit is serviced at most once per turn (like the tabletop's "one healing
-    // effect per turn"), by the best adjacent friendly building, even if it
-    // touches several buildings or touches one building on two tiles (Knights).
+    // Each unit is serviced at most once per turn, by the best adjacent friendly
+    // building, even if it touches several buildings or touches one building on
+    // several tiles (giants).
     const bestRepair = new Map<string, number>(); // unitId -> repair amount
     for (const building of this.state.buildings.values()) {
       if (building.owner !== player) continue;
 
       const repairAmount = BUILDING_REPAIR[building.buildingType];
-      for (const pos of getAdjacentTiles(building.position, mapHeight, mapWidth)) {
+      // Units are repaired in the order found here, which matters when money runs
+      // out: reversed, so units above and below a building come before its sides
+      for (const pos of neighbors(building.position, grid).reverse()) {
         const tileContent = this.state.map[pos.y]?.[pos.x]?.content;
         if (tileContent?.type !== 'unit') continue;
         const unit = this.state.units.get(tileContent.unitId);
@@ -435,7 +439,7 @@ class GameEngine {
     for (const [buildingId, capturingUnitIds] of capturesByBuilding) {
       const units = this.state.units;
       const survivingCapture = capturingUnitIds.some(id => units.has(id));
-      // An enemy Knight that moved onto the building in the meantime stops the capture
+      // An enemy Giant that moved onto the building in the meantime stops the capture
       if (survivingCapture && !this.isCaptureBlocked(buildingId, opponent)) {
         const building = this.state.buildings.get(buildingId);
         if (building) {
@@ -503,6 +507,7 @@ class GameEngine {
 
     this.state.selectedUnitId = unitId;
     this.state.selectedBuildingId = null;
+    this.state.weaponChoice = 'auto';
 
     eventBus.emit('UNIT_SELECTED', { unitId, unit });
 
@@ -521,8 +526,40 @@ class GameEngine {
     this.state.selectedUnitId = null;
     this.state.movePreview = null;
     this.state.attackPreview = null;
+    this.state.weaponChoice = 'auto';
 
     this.setPhase('IDLE');
+  }
+
+  /**
+   * Switch the selected unit to its next (or previous, step -1) weapon choice:
+   * auto, then each weapon it could fire now (see weaponChoices). An open
+   * attack preview is redone for the new weapon.
+   */
+  cycleWeapon(step: 1 | -1 = 1): void {
+    if (!this.state) return;
+    const phases: GamePhase[] = [
+      'UNIT_SELECTED', 'ACTION_PREVIEW_MOVE', 'UNIT_MOVED',
+      'ACTION_PREVIEW_ATTACK_FROM_CURRENT', 'ACTION_PREVIEW_ATTACK_AFTER_MOVE',
+    ];
+    if (!phases.includes(this.state.phase)) return;
+    const unit = this.state.units.get(this.state.selectedUnitId ?? '');
+    if (!unit || unit.hasActed) return;
+
+    const choices = weaponChoices(unit);
+    if (choices.length < 2) return;
+    const current = Math.max(0, choices.indexOf(this.state.weaponChoice));
+    const choice = choices[(current + step + choices.length) % choices.length];
+    this.state.weaponChoice = choice;
+
+    if (this.state.attackPreview) {
+      const afterMove = this.state.phase === 'ACTION_PREVIEW_ATTACK_AFTER_MOVE';
+      const targets = getAllValidTargetsInRange(unit, unit.position, this.state, afterMove, choice)
+        .map(u => ({ unitId: u.instanceId, position: u.position }));
+      this.state.attackPreview = { targets };
+    }
+
+    eventBus.emit('WEAPON_CHOICE_CHANGED', { unitId: unit.instanceId, choice });
   }
 
   /**
@@ -583,9 +620,7 @@ class GameEngine {
     const definition = unitRegistry.get(definitionId);
     if (!building || !definition) return [];
 
-    const height = this.state.map.length;
-    const width = this.state.map[0]?.length || 0;
-    return getAdjacentTiles(building.position, height, width).filter(pos => {
+    return neighbors(building.position, this.state.grid).filter(pos => {
       const tile = this.state!.map[pos.y][pos.x];
       if (tile.content.type !== 'empty') return false;
       return canEndMoveOn(tile.terrainId, definition.movement.type);
@@ -610,10 +645,10 @@ class GameEngine {
         let reason: string | null = null;
         if (building.owner !== this.state!.activePlayer) {
           reason = 'Not your building';
-        } else if ((definition.footprint ?? 1) > 1) {
+        } else if ((definition.footprint ?? 'single') !== 'single') {
           reason = 'Too large for a factory';
         } else if (building.busy) {
-          reason = 'Out of action (Knight damage)';
+          reason = 'Out of action (crushed)';
         } else if (building.producedThisTurn) {
           reason = 'Already built this turn';
         } else if (resources < definition.cost) {
@@ -719,7 +754,7 @@ class GameEngine {
 
     // Get all tiles this unit can reach
     const reachableTiles = getReachableTiles(unit, this.state);
-    const blockedTiles = getAdjacentBlockedTiles(unit, this.state, reachableTiles);
+    const blockedTiles = getBlockedTiles(unit, this.state);
     
     this.state.movePreview = {
       reachableTiles,
@@ -749,53 +784,32 @@ class GameEngine {
   }
 
   /**
-   * Update the hover path dynamically without selecting the destination.
+   * Update the drawn path as the cursor reaches a position (see extendPath).
+   * Positions the unit can't stop on leave the path as it was, so it survives
+   * the cursor briefly leaving the highlight. Null clears it.
    */
   updateHoverPath(position: Position | null): void {
-    if (!this.state || this.state.phase !== 'ACTION_PREVIEW_MOVE' || !this.state.movePreview) return;
+    const preview = this.state?.movePreview;
+    if (!this.state || this.state.phase !== 'ACTION_PREVIEW_MOVE' || !preview) return;
 
-    if (!position) {
-      if (this.state.movePreview.hoverPath) {
-        this.state.movePreview.hoverPath = undefined;
-        // Emit full state update so React rerenders the hover path
-        eventBus.emit('GAME_STATE_FULL_UPDATE', { ...this.state });
-      }
-      return;
-    }
-
-    // Ensure the position is reachable
-    const isReachable = this.state.movePreview.reachableTiles.some(
-      (t) => t.x === position.x && t.y === position.y
-    );
-    if (!isReachable) {
-       if (this.state.movePreview.hoverPath) {
-         this.state.movePreview.hoverPath = undefined;
-         eventBus.emit('GAME_STATE_FULL_UPDATE', { ...this.state });
-       }
-       return;
-    }
-
-    const unitId = this.state.selectedUnitId;
-    if (!unitId) return;
-
-    const unit = this.state.units.get(unitId);
+    const unit = this.state.units.get(this.state.selectedUnitId ?? '');
     if (!unit) return;
 
-    const path = findPath(unit.position, position, unit, this.state);
-    if (path) {
-      this.state.movePreview.hoverPath = path;
-      eventBus.emit('GAME_STATE_FULL_UPDATE', { ...this.state });
+    if (!position) {
+      preview.hoverPath = undefined;
     } else {
-       if (this.state.movePreview.hoverPath) {
-         this.state.movePreview.hoverPath = undefined;
-         eventBus.emit('GAME_STATE_FULL_UPDATE', { ...this.state });
-       }
+      const onUnit = samePosition(position, unit.position);
+      const isReachable = preview.reachableTiles.some(t => samePosition(t, position));
+      if (!onUnit && !isReachable) return;
+      preview.hoverPath = extendPath(unit, preview.hoverPath ?? [], position, this.state) ?? undefined;
     }
+    // Emit full state update so React rerenders the hover path
+    eventBus.emit('GAME_STATE_FULL_UPDATE', { ...this.state });
   }
 
   /**
-   * Select a destination tile from the movement preview.
-   * Commits to moving but doesn't execute until confirmed.
+   * Select a destination tile from the movement preview: the drawn path if it
+   * ends there, otherwise the cheapest one. Doesn't move until executeMove.
    */
   selectMoveDestination(position: Position): void {
     if (!this.state) return;
@@ -807,8 +821,11 @@ class GameEngine {
     const unit = this.state.units.get(unitId);
     if (!unit) return;
 
-    // Calculate path to destination
-    const path = findPath(unit.position, position, unit, this.state);
+    const drawn = this.state.movePreview?.hoverPath;
+    const drawnEnd = drawn?.[drawn.length - 1];
+    const path = drawn && drawnEnd && samePosition(drawnEnd, position)
+      ? drawn
+      : findPath(unit, position, this.state);
     if (!path) return; // No valid path
 
     this.state.movePreview = {
@@ -821,10 +838,12 @@ class GameEngine {
   }
 
   /**
-   * Execute the move to the selected destination.
-   * Updates unit position and shows attack preview if applicable.
+   * Move the selected unit along a path (by default the one chosen with
+   * selectMoveDestination). Illegal paths are ignored. The unit walks exactly
+   * this path until it arrives or is ambushed, and pays supply only for the
+   * steps it took. An ambushed unit's turn is over.
    */
-  executeMove(destination: Position): void {
+  executeMove(path: Position[] = this.state?.movePreview?.path ?? []): void {
     if (!this.state) return;
     
     // Can execute from move preview or directly from selected unit
@@ -835,200 +854,67 @@ class GameEngine {
     if (!unitId) return;
 
     const unit = this.state.units.get(unitId);
-    if (!unit) return;
+    if (!unit || unit.hasMoved) return;
 
-    // Get the path
-    let path = this.state.movePreview?.path || [];
-    if (path.length === 0) {
-      path = findPath(unit.position, destination, unit, this.state) || [];
-    }
-    
-    if (path.length === 0) return;
+    if (!isLegalPath(unit, path, this.state)) return;
 
     const definition = unitRegistry.get(unit.definitionId);
     if (!definition) return;
 
-    let moveCost = getMovementCostTo(unit, destination, this.state);
-    if (moveCost === null) return;
-
-    // Check if unit has enough supply
-    if (unit.supply < moveCost) return;
-
+    const walk = walkPath(unit, path, this.state);
     const oldPosition = { ...unit.position };
 
-    let finalPosition = { ...oldPosition };
-
-    const isAerial = isAerialMoveType(definition.movement.type);
-
-    if (getUnitSize(unit) > 1) {
-      this.executeFootprintMove(unit, path, oldPosition);
-      return;
+    // Worked out before anything moves, the same way as in the move preview
+    const effects = planMoveEffects(unit, walk.steps, this.state, 'real');
+    const removed: string[] = [];
+    for (const { unit: victim, damage, destroyed } of effects.trampled) {
+      victim.currentHp = Math.max(0, victim.currentHp - damage);
+      eventBus.emit('UNIT_TRAMPLED', { unitId, victimId: victim.instanceId, damage, destroyed });
+      if (destroyed) removed.push(victim.instanceId);
     }
 
-    // Move step-by-step
-    for (let i = 0; i < path.length; i++) {
-      const step = path[i];
-      const isFinalStep = i === path.length - 1;
-      const tile = this.state.map[step.y]?.[step.x];
-      
-      // Ambush check: if invisible enemy, stop at previous step
-      if (tile.content.type === 'unit') {
-        const unitOnTile = this.state.units.get(tile.content.unitId);
-        if (unitOnTile && unitOnTile.owner !== unit.owner && !isUnitVisible(unitOnTile, this.state)) {
-          // Trigger Ambush!
-          unit.hasActed = true;
-          eventBus.emit('AMBUSHED', { unitId, position: step });
-          break;
-        }
-      }
-
-      // If step is a building, don't land on it (also when a Knight is standing on it)
-      // Aerial units can fly over buildings but cannot land on them
-      if (tile.content.type === 'building' || buildingAtTile(this.state, step.x, step.y)) {
-        if (!isAerial || isFinalStep) {
-          break;
-        }
-      }
-      
-      // Only remember tiles the unit could actually stop on. If the move is cut
-      // short (ambush), the unit lands on the last such tile instead of on a
-      // building, a friendly unit, or terrain it can only cross (jump over deep water).
-      if (tile.content.type === 'empty' && canEndMoveOn(tile.terrainId, definition.movement.type)) {
-        finalPosition = { ...step };
-      }
-    }
-
-    // Verify final destination isn't occupied by another unit
-    const finalTile = this.state.map[finalPosition.y]?.[finalPosition.x];
-    if (finalTile && finalTile.content.type === 'unit' && finalTile.content.unitId !== unitId) {
-      // Revert to old position if we got stuck on another unit
-      finalPosition = { ...oldPosition };
-      moveCost = 0;
-    }
-
-    // Clear old position
     clearUnitFromMap(this.state, unit);
-
-    // Consume supply for movement
-    unit.supply -= moveCost;
-
-    // Update unit position
-    unit.position = finalPosition;
-
-    // Set new position
+    unit.supply -= walk.cost;
+    unit.position = { ...(walk.steps[walk.steps.length - 1] ?? oldPosition) };
     placeUnitOnMap(this.state, unit);
-
-    // Mark as moved
     unit.hasMoved = true;
+    if (walk.ambushedAt) unit.hasActed = true;
+
+    for (const { unit: victim, to } of effects.shoved) {
+      if (!to) {
+        removed.push(victim.instanceId);
+        continue;
+      }
+      const from = victim.position;
+      victim.position = to;
+      victim.capturingBuildingId = null; // knocked away from what it was doing
+      eventBus.emit('UNIT_SHOVED', { unitId, victimId: victim.instanceId, from, to });
+    }
+    for (const id of removed) this.removeUnit(id);
+    for (const { unit: victim, to } of effects.shoved) if (to) placeUnitOnMap(this.state, victim);
+    for (const buildingId of effects.crushedBuildingIds) {
+      this.crushBuilding(unit, buildingId, definition.crush_damage ?? 0);
+    }
 
     // Update vision after moving
     updateVision(this.state);
 
-    // Emit move event
-    eventBus.emit('UNIT_MOVED', { unitId, from: oldPosition, to: finalPosition });
+    eventBus.emit('UNIT_MOVED', { unitId, from: oldPosition, to: unit.position });
 
     // Clear move preview
     this.state.movePreview = null;
 
-    this.setPhase('UNIT_MOVED');
-  }
-
-  /**
-   * Move a titanic (2x2) unit along a path of top-left positions.
-   * Titanic units stride over other units (no ambush stop) and trample
-   * enemy ground units they step over. They land on the last position on
-   * the path where all four tiles are free, paying only for steps taken.
-   */
-  private executeFootprintMove(unit: Unit, path: Position[], oldPosition: Position): void {
-    if (!this.state) return;
-    const definition = unitRegistry.get(unit.definitionId);
-    if (!definition) return;
-
-    const size = getUnitSize(unit);
-    const moveType = definition.movement.type;
-
-    // Walk the path: total cost per step, last landable step, units stepped on
-    let cost = 0;
-    let landIndex = -1;
-    let landCost = 0;
-    const steppedOn: string[][] = []; // unit ids under the newly entered tiles, per step
-    const buildingsEntered: string[][] = []; // building ids under the newly entered tiles, per step
-    let prev = oldPosition;
-    for (let i = 0; i < path.length; i++) {
-      const step = path[i];
-      const stepCost = getFootprintStepCost(prev, step, size, moveType, this.state);
-      if (stepCost === null) break;
-      cost += stepCost;
-
-      const before = new Set(getFootprintTiles(prev, size).map(t => `${t.x},${t.y}`));
-      const ids: string[] = [];
-      const crushed: string[] = [];
-      for (const t of getFootprintTiles(step, size)) {
-        if (before.has(`${t.x},${t.y}`)) continue;
-        const content = this.state.map[t.y][t.x].content;
-        if (content.type === 'unit' && content.unitId !== unit.instanceId) ids.push(content.unitId);
-        const building = buildingAtTile(this.state, t.x, t.y);
-        if (building) crushed.push(building.id);
-      }
-      steppedOn.push(ids);
-      buildingsEntered.push(crushed);
-
-      if (canFootprintLand(unit, step, this.state)) {
-        landIndex = i;
-        landCost = cost;
-      }
-      prev = step;
-    }
-
-    const finalPosition = landIndex >= 0 ? { ...path[landIndex] } : { ...oldPosition };
-
-    // Trample enemy ground units stepped over on the way to the landing spot
-    const trampled = new Set<string>();
-    for (let i = 0; i <= landIndex; i++) {
-      for (const id of steppedOn[i]) trampled.add(id);
-    }
-    const pct = definition.trample_damage_pct ?? 0;
-    const killed: string[] = [];
-    if (pct > 0) {
-      for (const victimId of trampled) {
-        const victim = this.state.units.get(victimId);
-        if (!victim || victim.owner === unit.owner) continue;
-        const victimDef = unitRegistry.get(victim.definitionId);
-        if (!victimDef || victimDef.category === 'aircraft') continue; // can't step on fliers
-        const damage = Math.max(1, Math.round(victim.maxHp * pct / 100));
-        victim.currentHp = Math.max(0, victim.currentHp - damage);
-        const destroyed = victim.currentHp === 0;
-        eventBus.emit('UNIT_TRAMPLED', { unitId: unit.instanceId, victimId, damage, destroyed });
-        if (destroyed) killed.push(victimId);
-      }
-    }
-
-    clearUnitFromMap(this.state, unit);
-    unit.supply -= landIndex >= 0 ? landCost : 0;
-    unit.position = finalPosition;
-    placeUnitOnMap(this.state, unit);
-    unit.hasMoved = true;
-
-    for (const id of killed) this.removeUnit(id);
-
-    // Crash through buildings: every building stepped onto (once per move, any owner)
-    const crushedIds = new Set<string>();
-    for (let i = 0; i <= landIndex; i++) {
-      for (const id of buildingsEntered[i]) crushedIds.add(id);
-    }
-    for (const buildingId of crushedIds) {
-      this.crushBuilding(unit, buildingId, definition.crush_damage ?? 0);
-    }
-
-    updateVision(this.state);
-    eventBus.emit('UNIT_MOVED', { unitId: unit.instanceId, from: oldPosition, to: finalPosition });
-    this.state.movePreview = null;
-
-    if (killed.length > 0 || crushedIds.size > 0) {
+    if (removed.length > 0 || effects.crushedBuildingIds.length > 0) {
       this.checkWinCondition();
       if (this.state.winner) return;
     }
-    this.setPhase('UNIT_MOVED');
+
+    if (walk.ambushedAt) {
+      eventBus.emit('AMBUSHED', { unitId, position: walk.ambushedAt });
+      this.setPhase('UNIT_SPENT');
+    } else {
+      this.setPhase('UNIT_MOVED');
+    }
   }
 
   /**
@@ -1110,13 +996,14 @@ class GameEngine {
     const definition = unitRegistry.get(unit.definitionId);
     if (!definition) return;
 
-    // Get all valid targets in range (using either weapon)
-    const targetUnits = getAllValidTargetsInRange(unit, unit.position, this.state);
-    // Transform to event format
-    const targets = targetUnits.map(u => ({ unitId: u.instanceId, position: u.position }));
+    // Targets for the chosen weapon. With none for it but some for another
+    // weapon, the preview still opens (empty) so the player can Tab across
+    const targets = getAllValidTargetsInRange(unit, unit.position, this.state, false, this.state.weaponChoice)
+      .map(u => ({ unitId: u.instanceId, position: u.position }));
+    const anyTargets = targets.length > 0 || getAllValidTargetsInRange(unit, unit.position, this.state).length > 0;
 
     // If no targets in range, go back to IDLE (unit can still move/act elsewhere)
-    if (targets.length === 0) {
+    if (!anyTargets) {
       this.state.selectedUnitId = null;
       this.state.movePreview = null;
       this.state.attackPreview = null;
@@ -1159,12 +1046,14 @@ class GameEngine {
       return;
     }
 
-    // Get targets from new position (only weapons that allow fire_after_move)
-    const targetUnits = getAllValidTargetsInRange(unit, position, this.state, true);
-    const targets = targetUnits.map(u => ({ unitId: u.instanceId, position: u.position }));
+    // Targets from the new position for the chosen weapon (only weapons that
+    // allow fire_after_move); empty is fine if another weapon has some
+    const targets = getAllValidTargetsInRange(unit, position, this.state, true, this.state.weaponChoice)
+      .map(u => ({ unitId: u.instanceId, position: u.position }));
+    const anyTargets = targets.length > 0 || getAllValidTargetsInRange(unit, position, this.state, true).length > 0;
 
     // If no targets in range, go to post-move action phase
-    if (targets.length === 0) {
+    if (!anyTargets) {
       this.state.attackPreview = null;
       this.setPhase('UNIT_MOVED');
       return;
@@ -1220,15 +1109,13 @@ class GameEngine {
     // Get position to attack from (current position or move destination)
     const attackPosition = attacker.position;
 
+    // The chosen weapon, or the best one for this target on 'auto' (checks
+    // ammo, fire-after-move, range and armor). Nothing to fire: nothing happens
+    const weapon = getBestWeaponForTarget(attacker, defender, this.state.weaponChoice);
+    if (!weapon) return;
+
     // Transition to resolve phase
     this.setPhase('UNIT_ACTION_RESOLVE');
-
-    // Get best weapon using new selection logic (checks range + armor preference)
-    const weapon = getBestWeaponForTarget(attacker, defender);
-    if (!weapon) {
-      this.setPhase('IDLE');
-      return;
-    }
     const usedSpecial = !!(weapon && definition.weapons.special && weapon === definition.weapons.special);
 
     // Sweep weapons also hit every other enemy ground unit at range 1.
@@ -1324,7 +1211,7 @@ class GameEngine {
     const isAdjacent = isUnitAdjacentToBuilding(unit, building);
     if (!isAdjacent) return;
 
-    // An enemy Knight standing on it is contesting: no capture
+    // An enemy Giant standing on it is contesting: no capture
     if (this.isCaptureBlocked(buildingId, unit.owner)) return;
 
     unit.capturingBuildingId = buildingId;
@@ -1434,7 +1321,7 @@ class GameEngine {
       const isAdjacent = isUnitAdjacentToBuilding(unit, building);
       if (!isAdjacent) continue;
 
-      // An enemy Knight standing on it blocks the capture outright
+      // An enemy Giant standing on it blocks the capture outright
       if (this.isCaptureBlocked(building.id, unit.owner)) continue;
 
       // If building is neutral and enemy is already capturing, can't start capture - must contest instead
@@ -1507,7 +1394,7 @@ class GameEngine {
     let attackerDestroyed: boolean | undefined;
 
     if (!defenderDestroyed && canRetaliate(defender, attacker, defender.position, this.state!)) {
-      const retaliationWeapon = getBestRetaliationWeapon(defender, attacker, this.state!);
+      const retaliationWeapon = getBestRetaliationWeapon(defender, attacker);
       if (retaliationWeapon) {
         retaliationDamage = calculateDamage(defender, attacker, retaliationWeapon, defender.position, this.state!, true);
 
@@ -1726,7 +1613,7 @@ class GameEngine {
     const attackerDef = unitRegistry.get(attacker.definitionId);
     if (!attackerDef) return null;
 
-    const weapon = getBestWeaponForTarget(attacker, defender);
+    const weapon = getBestWeaponForTarget(attacker, defender, this.state.weaponChoice);
     if (!weapon) return null;
 
     // Calculate attacker damage (with first-strike bonus)
@@ -1745,7 +1632,7 @@ class GameEngine {
     let defenderRetaliation: number | null = null;
 
     if (defenderCanRetaliate) {
-      const retaliationWeapon = getBestRetaliationWeapon(defender, attacker, this.state);
+      const retaliationWeapon = getBestRetaliationWeapon(defender, attacker);
       if (retaliationWeapon) {
         // Create a copy of defender with reduced HP for retaliation calculation
         const defenderAfterHit: Unit = {
@@ -1769,6 +1656,7 @@ class GameEngine {
 
     return {
       attackerDamage,
+      flankingBonus: getFlankingBonus(attacker, defender, this.state),
       defenderRetaliation,
       poorTrade,
     };

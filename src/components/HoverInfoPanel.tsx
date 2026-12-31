@@ -1,6 +1,5 @@
 import { Position, Unit, GameState } from '../game/types';
-import { unitRegistry, terrainRegistry } from '../game/registry';
-import { getUnitSize } from '../game/footprint';
+import { unitHasKeyword, unitRegistry, terrainRegistry } from '../game/registry';
 import './HoverInfoPanel.css';
 
 const TERRAIN_NAMES: Record<string, string> = {
@@ -92,8 +91,8 @@ export function HoverInfoPanel({ state, hoveredTile }: HoverInfoPanelProps) {
           </div>
         </div>
       )}
-      {/* Also show the building under a Knight standing on it */}
-      {building && (!unit || getUnitSize(unit) > 1) && (
+      {/* Also show the building under a Giant standing on it */}
+      {building && (!unit || unitHasKeyword(unit, 'titanic')) && (
         <div className="hover-info-section">
           <div className="hover-info-row">
             <span className="hover-info-label">Building:</span>

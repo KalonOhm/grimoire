@@ -89,6 +89,7 @@ export function App() {
       'MOVE_PREVIEW_HIDDEN',
       'ATTACK_PREVIEW_SHOWN',
       'ATTACK_PREVIEW_HIDDEN',
+      'WEAPON_CHOICE_CHANGED',
       'UNIT_MOVED',
       'UNIT_ATTACKED',
       'UNIT_DESTROYED',
@@ -118,7 +119,7 @@ export function App() {
     return (
       <div className="loading-screen">
         <div className="loading-content">
-          <h1>GrimWars: Dark Future</h1>
+          <h1>Grave Tonnage</h1>
           <div className="loading-spinner"></div>
           <p>Loading game data...</p>
         </div>

@@ -29,8 +29,8 @@ export function MainMenu({ maps, warnings, onStart }: MainMenuProps) {
     return (
       <div className="menu-screen">
         <div className="menu-panel menu-title-panel">
-          <h1 className="menu-title">GrimWars</h1>
-          <p className="menu-subtitle">Dark Future</p>
+          <h1 className="menu-title">Grave Tonnage</h1>
+          <p className="menu-subtitle">Somebody has to carry it</p>
           <div className="menu-buttons">
             <button className="menu-btn primary" onClick={() => setView('maps')}>
               Play

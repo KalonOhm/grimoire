@@ -2,9 +2,9 @@ import { Position, GameState } from '../game/types';
 import { gameEngine } from '../game/engine';
 import { unitRegistry } from '../game/registry';
 import { getValidTargets, getBestWeaponForTarget } from '../game/combat';
+import { getUnitSize } from '../game/footprint';
+import { TILE_SIZE, toPixel } from '../game/grid';
 import './CombatPreviewPanel.css';
-
-const TILE_SIZE = 64;
 
 interface CombatPreviewPanelProps {
   state: GameState;
@@ -39,7 +39,7 @@ export function CombatPreviewPanel({ state, hoveredTile }: CombatPreviewPanelPro
   if (defender.owner === attacker.owner) return null;
 
   // Use the same weapon selection logic as combat
-  const weapon = getBestWeaponForTarget(attacker, defender);
+  const weapon = getBestWeaponForTarget(attacker, defender, state.weaponChoice);
   if (!weapon) return null;
   
   const validTargets = getValidTargets(attacker, weapon, attacker.position, state);
@@ -49,29 +49,36 @@ export function CombatPreviewPanel({ state, hoveredTile }: CombatPreviewPanelPro
   const preview = gameEngine.previewCombat(state.selectedUnitId, defenderId);
   if (!preview) return null;
 
-  // Determine weapon name for display
-  const isSpecial = weapon === attackerDef.weapons.special;
-  const isSpecialWeapon = isSpecial && attacker.ammo > 0;
-
   // Calculate position below selected unit
-  const attackerScreenX = attacker.position.x * TILE_SIZE + TILE_SIZE / 2;
-  const attackerScreenY = attacker.position.y * TILE_SIZE + TILE_SIZE;
+  const size = getUnitSize(attacker);
+  const attackerCenter = toPixel(attacker.position);
 
   return (
     <div 
       className="combat-preview-panel"
       style={{
-        left: attackerScreenX,
-        top: attackerScreenY,
+        left: attackerCenter.x,
+        // Units on several hexes reach further down from their centre
+        top: attackerCenter.y + TILE_SIZE * [0.5, 1.2, 1.5][size - 1],
       }}
     >
       <div className="combat-preview-row weapon-name">
-        <span className="weapon-label">{isSpecialWeapon ? 'Special' : 'Auxiliary'}</span>
+        <span className="weapon-label">
+          {weapon.name}
+          {weapon.uses_ammo ? ` · ${attacker.ammo} ammo` : ''}
+          {state.weaponChoice === 'auto' ? ' (auto)' : ''}
+        </span>
       </div>
       <div className="combat-preview-row">
         <span className="combat-preview-label">Your Damage:</span>
         <span className="combat-preview-value">{preview.attackerDamage}</span>
       </div>
+      {preview.flankingBonus > 0 && (
+        <div className="combat-preview-row">
+          <span className="combat-preview-label">Flanking:</span>
+          <span className="combat-preview-value">+{preview.flankingBonus}%</span>
+        </div>
+      )}
       {preview.defenderRetaliation !== null ? (
         <div className={`combat-preview-row ${preview.poorTrade ? 'poor-trade' : ''}`}>
           <span className="combat-preview-label">Enemy Retaliation:</span>

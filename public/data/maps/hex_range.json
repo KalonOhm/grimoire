@@ -1,0 +1,285 @@
+{
+  "id": "hex_range",
+  "name": "Proving Grounds",
+  "description": "Test map with one of every unit but the Colossus. The armies face each other left and right across a shallow river with a deeper stretch in the middle, crossed by a road bridge two hexes wide so that three-hex tanks fit. Each side has an HQ, a factory and a city. The two Giants and the Bastion cover three hexes each, moving from corner to corner. At the north end the river runs into a lake that only giants can wade, with one hex of abyssal depths that only flyers and hover units can cross. Two neutral cities on each bank are up for capture. Fog of war is off.",
+  "width": 15,
+  "height": 9,
+  "fogOfWar": false,
+  "terrain": [
+    ["mountain", "mountain", "plains", "plains", "forest", "plains", "plains", "abyssal", "plains", "plains", "forest", "plains", "plains", "mountain", "mountain"],
+    ["plains", "plains", "plains", "plains", "forest", "plains", "lake", "lake", "plains", "forest", "plains", "plains", "plains", "plains", "plains"],
+    ["lake", "plains", "plains", "plains", "plains", "plains", "plains", "shallows", "plains", "plains", "plains", "plains", "plains", "plains", "lake"],
+    ["lake", "plains", "plains", "plains", "plains", "road", "bridge", "bridge", "road", "plains", "plains", "plains", "plains", "lake", "plains"],
+    ["plains", "plains", "road", "road", "road", "road", "road", "bridge", "road", "road", "road", "road", "road", "plains", "plains"],
+    ["plains", "plains", "forest", "plains", "plains", "ruins", "river", "river", "ruins", "plains", "plains", "forest", "plains", "plains", "plains"],
+    ["plains", "plains", "plains", "plains", "lake", "shallows", "plains", "shallows", "plains", "shallows", "lake", "plains", "plains", "plains", "plains"],
+    ["plains", "plains", "plains", "plains", "plains", "plains", "shallows", "shallows", "plains", "plains", "plains", "plains", "plains", "plains", "plains"],
+    ["forest", "plains", "plains", "mountain", "mountain", "plains", "plains", "shallows", "plains", "plains", "mountain", "mountain", "plains", "plains", "forest"]
+  ],
+  "units": [
+    {
+      "definitionId": "plumbliner_squad",
+      "owner": 1,
+      "position": {
+        "x": 3,
+        "y": 1
+      }
+    },
+    {
+      "definitionId": "plumbliner_squad",
+      "owner": 2,
+      "position": {
+        "x": 10,
+        "y": 1
+      }
+    },
+    {
+      "definitionId": "iron_sow",
+      "owner": 1,
+      "position": {
+        "x": 3,
+        "y": 2
+      }
+    },
+    {
+      "definitionId": "iron_sow",
+      "owner": 2,
+      "position": {
+        "x": 11,
+        "y": 2
+      }
+    },
+    {
+      "definitionId": "featherweight_squad",
+      "owner": 1,
+      "position": {
+        "x": 3,
+        "y": 3
+      }
+    },
+    {
+      "definitionId": "featherweight_squad",
+      "owner": 2,
+      "position": {
+        "x": 10,
+        "y": 3
+      }
+    },
+    {
+      "definitionId": "old_cough",
+      "owner": 1,
+      "position": {
+        "x": 3,
+        "y": 5
+      }
+    },
+    {
+      "definitionId": "old_cough",
+      "owner": 2,
+      "position": {
+        "x": 10,
+        "y": 5
+      }
+    },
+    {
+      "definitionId": "hurled_squad",
+      "owner": 1,
+      "position": {
+        "x": 3,
+        "y": 6
+      }
+    },
+    {
+      "definitionId": "hurled_squad",
+      "owner": 2,
+      "position": {
+        "x": 11,
+        "y": 6
+      }
+    },
+    {
+      "definitionId": "thrown_anvil",
+      "owner": 1,
+      "position": {
+        "x": 3,
+        "y": 7
+      }
+    },
+    {
+      "definitionId": "thrown_anvil",
+      "owner": 2,
+      "position": {
+        "x": 10,
+        "y": 7
+      }
+    },
+    {
+      "definitionId": "tollman",
+      "owner": 1,
+      "position": {
+        "x": 2,
+        "y": 1,
+        "corner": "top"
+      }
+    },
+    {
+      "definitionId": "tollman",
+      "owner": 2,
+      "position": {
+        "x": 11,
+        "y": 1,
+        "corner": "top"
+      }
+    },
+    {
+      "definitionId": "sexton",
+      "owner": 1,
+      "position": {
+        "x": 1,
+        "y": 7,
+        "corner": "bottom"
+      }
+    },
+    {
+      "definitionId": "sexton",
+      "owner": 2,
+      "position": {
+        "x": 12,
+        "y": 7,
+        "corner": "bottom"
+      }
+    },
+    {
+      "definitionId": "strider",
+      "owner": 1,
+      "position": {
+        "x": 2,
+        "y": 6
+      }
+    },
+    {
+      "definitionId": "strider",
+      "owner": 2,
+      "position": {
+        "x": 12,
+        "y": 6
+      }
+    },
+    {
+      "definitionId": "bastion",
+      "owner": 1,
+      "position": {
+        "x": 2,
+        "y": 2,
+        "corner": "bottom"
+      }
+    },
+    {
+      "definitionId": "bastion",
+      "owner": 2,
+      "position": {
+        "x": 12,
+        "y": 2,
+        "corner": "bottom"
+      }
+    },
+    {
+      "definitionId": "skimmer",
+      "owner": 1,
+      "position": {
+        "x": 1,
+        "y": 5
+      }
+    },
+    {
+      "definitionId": "skimmer",
+      "owner": 2,
+      "position": {
+        "x": 12,
+        "y": 5
+      }
+    }
+  ],
+  "buildings": [
+    {
+      "buildingType": "hq",
+      "position": {
+        "x": 1,
+        "y": 4
+      },
+      "owner": 1
+    },
+    {
+      "buildingType": "hq",
+      "position": {
+        "x": 13,
+        "y": 4
+      },
+      "owner": 2
+    },
+    {
+      "buildingType": "factory",
+      "position": {
+        "x": 1,
+        "y": 2
+      },
+      "owner": 1
+    },
+    {
+      "buildingType": "factory",
+      "position": {
+        "x": 13,
+        "y": 2
+      },
+      "owner": 2
+    },
+    {
+      "buildingType": "city",
+      "position": {
+        "x": 1,
+        "y": 6
+      },
+      "owner": 1
+    },
+    {
+      "buildingType": "city",
+      "position": {
+        "x": 13,
+        "y": 6
+      },
+      "owner": 2
+    },
+    {
+      "buildingType": "city",
+      "position": {
+        "x": 5,
+        "y": 1
+      },
+      "owner": null
+    },
+    {
+      "buildingType": "city",
+      "position": {
+        "x": 8,
+        "y": 1
+      },
+      "owner": null
+    },
+    {
+      "buildingType": "city",
+      "position": {
+        "x": 5,
+        "y": 7
+      },
+      "owner": null
+    },
+    {
+      "buildingType": "city",
+      "position": {
+        "x": 8,
+        "y": 7
+      },
+      "owner": null
+    }
+  ]
+}

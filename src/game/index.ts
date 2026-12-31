@@ -1,6 +1,7 @@
 export * from './types';
 export * from './events';
 export * from './registry';
+export * from './grid';
 export * from './movement';
 export * from './combat';
 export * from './footprint';

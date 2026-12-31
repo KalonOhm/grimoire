@@ -79,6 +79,8 @@ export function GameUI() {
         <h4>Controls</h4>
         <ul>
           <li><kbd>Click</kbd> - Select unit / building / action</li>
+          <li><kbd>Hold Tab</kbd> - Threat range (selected unit, or the one under the cursor)</li>
+          <li><kbd>Tap Tab</kbd> - Switch the selected unit's weapon</li>
         </ul>
       </div>
     </div>

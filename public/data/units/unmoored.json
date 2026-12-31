@@ -1,0 +1,66 @@
+[
+  {
+    "id": "skimmer",
+    "name": "Skimmer",
+    "faction": "unmoored",
+    "category": "mounted",
+    "cost": 1600,
+    "roster": {
+      "model_count": 3,
+      "hp_per_model": 15
+    },
+    "combat_model": "linear",
+    "armor": "mounted",
+    "movement": {
+      "points": 6,
+      "type": "hover"
+    },
+    "vision": 3,
+    "supply": 60,
+    "ammo": 6,
+    "can_capture": false,
+    "transport_tags_allowed": [],
+    "weapons": {
+      "auxiliary": {
+        "name": "Parting Blade",
+        "uses_ammo": false,
+        "min_range": 1,
+        "max_range": 1,
+        "fire_after_move": true,
+        "range_penalty_multiplier": 1.0,
+        "damage_vs_armor": {
+          "light_infantry": 20,
+          "heavy_infantry": 12,
+          "super_heavy_infantry": 5,
+          "mounted": 12,
+          "light_vehicle": 6,
+          "medium_vehicle": 2,
+          "heavy_vehicle": 1,
+          "fortification": 1,
+          "aircraft": -1
+        }
+      },
+      "special": {
+        "name": "Lift Needles",
+        "uses_ammo": true,
+        "min_range": 1,
+        "max_range": 1,
+        "fire_after_move": true,
+        "range_penalty_multiplier": 1.0,
+        "damage_vs_armor": {
+          "light_infantry": 35,
+          "heavy_infantry": 22,
+          "super_heavy_infantry": 10,
+          "mounted": 28,
+          "light_vehicle": 22,
+          "medium_vehicle": 8,
+          "heavy_vehicle": 3,
+          "fortification": 1,
+          "aircraft": 5
+        }
+      }
+    },
+    "sprite": "skimmer",
+    "label": "Sk"
+  }
+]

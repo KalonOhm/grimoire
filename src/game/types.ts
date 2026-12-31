@@ -1,8 +1,10 @@
 // ============================================================================
-// CORE TYPE DEFINITIONS FOR GRIMWARS
+// CORE TYPE DEFINITIONS FOR GRAVE TONNAGE
 // ============================================================================
 // This file defines all the fundamental types used throughout the game.
 // These types are framework-agnostic and can be used by any rendering layer.
+
+import type { Grid } from './grid';
 
 // Type aliases for semantic clarity
 export type PlayerId = 1 | 2;          // Only 2 players in MVP
@@ -10,11 +12,15 @@ export type UnitId = string;           // Unique instance ID assigned at creatio
 export type TileX = number;           // Grid coordinate X
 export type TileY = number;           // Grid coordinate Y
 
-// Position on the game grid
+// Position on the game grid: a tile, or with a corner, the point where three
+// hexes meet. Three-hex units stand on those (see "Hex vertices" in grid.ts)
 export interface Position {
   x: TileX;
   y: TileY;
+  corner?: HexCorner;
 }
+
+export type HexCorner = 'top' | 'bottom';
 
 // ============================================================================
 // MOVEMENT SYSTEM TYPES
@@ -29,7 +35,7 @@ export type MovementType =
   | 'hover'      // Hovercraft, skimmers, repulsorlift: sustained hover, can sit over deep water
   | 'jump'       // Jump packs: short bursts over obstacles, must land on solid ground/shallows
   | 'mech'       // Walkers (slow, steady, wade shallows and rivers)
-  | 'titanic'    // Titanic walkers (Knights etc.): wade lakes, not abyssal depths
+  | 'titanic_walker' // Titanic walkers (Giants etc.): wade lakes, not abyssal depths
   | 'amphibious' // Amphibious vehicles: drive on land and through water, not abyssal depths
   | 'naval'      // Sea units (future)
   | 'mount';     // Mounted cavalry (future)
@@ -41,15 +47,15 @@ export type MovementType =
 // When unit A attacks unit B, we look up: A.weapon.damage_vs_armor[B.armor]
 // Adding a new unit only requires defining its armor class - no edits to other units.
 export type ArmorClass =
-  | 'light_infantry'        // Guardsmen, Cultists
-  | 'heavy_infantry'        // Intercessors, Ork Boyz  
-  | 'super_heavy_infantry' // Terminators, Meganobz
-  | 'mounted'               // Outriders, Windriders
-  | 'light_vehicle'         // Land Speeders, Sentinels
-  | 'medium_vehicle'        // Rhinos, Dreadnoughts, Chimeras
-  | 'heavy_vehicle'         // Land Raiders, Predators, Leman Russ
+  | 'light_infantry'        // Featherweights
+  | 'heavy_infantry'        // Plumbliners, the Hurled
+  | 'super_heavy_infantry' // (none yet)
+  | 'mounted'               // Skimmer
+  | 'light_vehicle'         // Jeeps and light skimmers (none yet)
+  | 'medium_vehicle'        // Old Cough, Strider
+  | 'heavy_vehicle'         // Iron Sow, Bastion, giants
   | 'fortification'         // Buildings, Bunkers, HQs
-  | 'aircraft';             // Stormravens, Dakkajets
+  | 'aircraft';             // Thrown Anvil
 
 // ============================================================================
 // UNIT TYPES
@@ -61,9 +67,22 @@ export type ArmorClass =
 // - vehicle: Blocked by vehicles/monsters, cannot enter ruins
 // - monster: Blocked by vehicles/monsters, cannot enter ruins
 // - aircraft: Pass over all except enemy aircraft
-// - titanic: 2x2 walkers (Knights). Step over any unit; infantry, mounted,
-//   jump/hover and aircraft can pass through them; vehicles/monsters cannot.
-export type UnitCategory = 'infantry' | 'mounted' | 'vehicle' | 'monster' | 'aircraft' | 'titanic';
+export type UnitCategory = 'infantry' | 'mounted' | 'vehicle' | 'monster' | 'aircraft';
+
+// Keywords add rules on top of the category
+// - titanic: too big to hide in cover, and revealed whole if any part is seen.
+//   Crosses, stops on and crushes buildings. Infantry, mounted, jump/hover and
+//   aircraft can pass through it; vehicles and monsters can't.
+// - strides: steps over any unit, trampling enemy ground units. Never ambushed.
+// - shoves: can stop on single-tile units of either side, which are pushed out to
+//   the nearest free tile
+export type UnitKeyword = 'titanic' | 'strides' | 'shoves';
+
+// The tiles a unit covers (see footprint.ts)
+// - single: one tile
+// - trihex: the 3 hexes around a corner
+// - flower: a hex and the 6 around it
+export type Footprint = 'single' | 'trihex' | 'flower';
 
 // Combat model determines how damage affects unit effectiveness
 // - 'linear': Effectiveness scales with HP fraction (infantry squads)
@@ -71,8 +90,8 @@ export type UnitCategory = 'infantry' | 'mounted' | 'vehicle' | 'monster' | 'air
 export type CombatModel = 'linear' | 'stepped';
 
 // Roster system: visible models are derived, not hardcoded
-// Intercessor: 5 models × 20 HP = 100 total HP, shows 5 sprites at full HP
-// Land Raider: 1 model × 120 HP = 120 total HP, shows 1 sprite always
+// Plumbliner: 5 models × 20 HP = 100 total HP, shows 5 sprites at full HP
+// Iron Sow: 1 model × 120 HP = 120 total HP, shows 1 sprite always
 export interface Roster {
   model_count: number;   // How many models in the unit
   hp_per_model: number;  // HP per model for display calculations
@@ -86,6 +105,12 @@ export interface DamagedEffects {
 
 // Weapon definition with all combat parameters
 // Damage is looked up by defender's armor class, not defender's unit type
+/** One of a unit's two weapon mounts */
+export type WeaponSlot = 'auxiliary' | 'special';
+
+/** Which weapon to attack with: 'auto' picks the best one for each target */
+export type WeaponChoice = 'auto' | WeaponSlot;
+
 export interface Weapon {
   name: string;                          // Display name
   uses_ammo: boolean;                   // Whether weapon consumes ammo
@@ -102,10 +127,11 @@ export interface Weapon {
 // Complete unit definition loaded from JSON
 // This is the TEMPLATE from which actual unit instances are created
 export interface UnitDefinition {
-  id: string;                           // Unique ID (e.g., "intercessor_squad")
+  id: string;                           // Unique ID (e.g., "plumbliner_squad")
   name: string;                         // Display name
-  faction: string;                       // e.g., "space_marines"
-  category: UnitCategory;               // For organization/rendering hints
+  faction: string;                       // e.g., "ballast"
+  category: UnitCategory;               // Base rules for who blocks whom
+  keywords?: UnitKeyword[];             // Extra rules, e.g. for titanic units
   cost: number;                         // Resources to purchase
   
   // Roster determines visible models and total HP
@@ -142,10 +168,11 @@ export interface UnitDefinition {
   
   sprite: string;  // Sprite key for rendering
 
-  // Size on the grid: 1 = one tile (default), 2 = a 2x2 titanic unit.
-  // A unit's position is always its top-left tile.
-  footprint?: number;
-  // Titanic units: % of max HP dealt to each enemy ground unit they step over
+  // Shape on the grid (default: single). A trihex unit's position is the corner
+  // its three hexes share.
+  // A flower unit's position is its centre hex.
+  footprint?: Footprint;
+  // Units that stride: % of max HP dealt to each enemy ground unit they step over
   trample_damage_pct?: number;
   // Titanic units: flat HP dealt to each building they step onto, once per move
   // (any owner, including their own)
@@ -338,6 +365,7 @@ export interface GameState {
   units: Map<string, Unit>;      // All units by instance ID
   buildings: Map<string, Building>; // All buildings by ID
   map: Tile[][];                 // 2D tile array
+  grid: Grid;                    // Shape and dimensions of the map
   
   // Selection state
   selectedUnitId: string | null;
@@ -346,15 +374,19 @@ export interface GameState {
   // Preview state (for highlighting)
   movePreview: {
     reachableTiles: Position[];  // Tiles unit can reach
-    blockedTiles: Position[];  // Tiles blocked but adjacent to reachable
+    blockedTiles: Position[];  // In range, but occupied (marked with an X)
     path: Position[];           // Path to selected destination
-    hoverPath?: Position[];      // Path previewed on hover
+    hoverPath?: Position[];      // Path drawn by the cursor so far
     destination: Position | null; // Selected destination
   } | null;
   
   attackPreview: {
     targets: Array<{ unitId: string; position: Position }>;
   } | null;
+
+  // Weapon the selected unit attacks with (Tab cycles it): 'auto' picks the
+  // best weapon for each target
+  weaponChoice: WeaponChoice;
 
   // Unit production: chosen unit and the tiles it can be placed on
   buildPreview: {
@@ -391,6 +423,7 @@ export interface CombatResult {
 // Preview of combat without applying damage (for UI display)
 export interface CombatPreview {
   attackerDamage: number;      // Damage attacker will deal
+  flankingBonus: number;       // % added for other friendly units touching the target (already included)
   defenderRetaliation: number | null;  // Damage defender will retaliate, or null if no retaliation
   poorTrade: boolean;         // True if retaliation > attacker damage
 }

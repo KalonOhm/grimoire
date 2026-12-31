@@ -1,5 +1,7 @@
 import { UnitDefinition, TerrainType, MapData } from './types';
 import { unitRegistry, terrainRegistry, mapRegistry, validateUnitDefinition } from './registry';
+import { TRIHEX_SIZE, footprintSize, getFootprintTiles } from './footprint';
+import { inBounds, positionKey } from './grid';
 
 interface LoadResult {
   success: boolean;
@@ -35,20 +37,28 @@ export async function loadUnitData(): Promise<LoadResult> {
   const errors: string[] = [];
 
   try {
-    const response = await fetch('/data/units/space_marines.json');
-    if (!response.ok) {
-      return { success: false, errors: [`Failed to load unit data: ${response.status}`] };
+    // One file per faction
+    const index = await fetch('/data/units/index.json');
+    if (!index.ok) {
+      return { success: false, errors: [`Failed to load unit index: ${index.status}`] };
     }
+    const files: string[] = await index.json();
 
-    const unitData: UnitDefinition[] = await response.json();
-
-    for (const unit of unitData) {
-      const validationErrors = validateUnitDefinition(unit);
-      if (validationErrors.length > 0) {
-        errors.push(...validationErrors);
+    for (const file of files) {
+      const response = await fetch(`/data/units/${file}`);
+      if (!response.ok) {
+        errors.push(`Failed to load units ${file}: ${response.status}`);
         continue;
       }
-      unitRegistry.register(unit);
+      const unitData: UnitDefinition[] = await response.json();
+      for (const unit of unitData) {
+        const validationErrors = validateUnitDefinition(unit);
+        if (validationErrors.length > 0) {
+          errors.push(...validationErrors);
+          continue;
+        }
+        unitRegistry.register(unit);
+      }
     }
 
     return { success: errors.length === 0, errors };
@@ -86,16 +96,14 @@ function validateMap(mapData: MapData, source: string): string[] {
     }
   }
 
-  const inBounds = (p: { x: number; y: number }) =>
-    p.x >= 0 && p.x < mapData.width && p.y >= 0 && p.y < mapData.height;
   const occupied = new Set<string>();
 
   const buildingTiles = new Set<string>();
   for (const building of mapData.buildings ?? []) {
-    if (!inBounds(building.position)) {
+    if (!inBounds(building.position, mapData)) {
       errors.push(`${label}: ${building.buildingType} is off the map`);
     }
-    const key = `${building.position.x},${building.position.y}`;
+    const key = positionKey(building.position);
     if (buildingTiles.has(key)) errors.push(`${label}: two buildings placed at (${key})`);
     buildingTiles.add(key);
   }
@@ -105,20 +113,26 @@ function validateMap(mapData: MapData, source: string): string[] {
     if (!definition) {
       errors.push(`${label}: unknown unit "${unitPlacement.definitionId}"`);
     }
-    // Titanic units cover a 2x2 block with position as its top-left tile
-    const size = definition?.footprint ?? 1;
-    for (let dy = 0; dy < size; dy++) {
-      for (let dx = 0; dx < size; dx++) {
-        const tile = { x: unitPlacement.position.x + dx, y: unitPlacement.position.y + dy };
-        const key = `${tile.x},${tile.y}`;
-        if (!inBounds(tile)) {
-          errors.push(`${label}: unit ${unitPlacement.definitionId} at (${unitPlacement.position.x},${unitPlacement.position.y}) goes off the map`);
-          continue;
-        }
-        if (occupied.has(key)) errors.push(`${label}: two units overlap at (${key})`);
-        if (buildingTiles.has(key)) errors.push(`${label}: unit ${unitPlacement.definitionId} placed on a building at (${key})`);
-        occupied.add(key);
+    const size = footprintSize(definition?.footprint);
+    // Three-hex units stand on a corner, so the map has to say which
+    const { corner } = unitPlacement.position;
+    if (size === TRIHEX_SIZE && corner !== 'top' && corner !== 'bottom') {
+      errors.push(`${label}: ${unitPlacement.definitionId} at (${positionKey(unitPlacement.position)}) needs a corner, "top" or "bottom"`);
+      continue;
+    }
+    if (size !== TRIHEX_SIZE && corner !== undefined) {
+      errors.push(`${label}: ${unitPlacement.definitionId} at (${positionKey(unitPlacement.position)}) can't have a corner`);
+      continue;
+    }
+    for (const tile of getFootprintTiles(unitPlacement.position, size)) {
+      const key = positionKey(tile);
+      if (!inBounds(tile, mapData)) {
+        errors.push(`${label}: unit ${unitPlacement.definitionId} at (${positionKey(unitPlacement.position)}) goes off the map`);
+        continue;
       }
+      if (occupied.has(key)) errors.push(`${label}: two units overlap at (${key})`);
+      if (buildingTiles.has(key)) errors.push(`${label}: unit ${unitPlacement.definitionId} placed on a building at (${key})`);
+      occupied.add(key);
     }
   }
 

@@ -1,4 +1,4 @@
-import { Position, PlayerId, GamePhase, CombatResult, Unit, Building } from './types';
+import { Position, PlayerId, GamePhase, CombatResult, Unit, Building, WeaponChoice } from './types';
 
 type EventCallback<T = unknown> = (payload: T) => void;
 
@@ -14,6 +14,7 @@ interface EventMap {
   MOVE_DESTINATION_SELECTED: { unitId: string; destination: Position; path: Position[] };
   ATTACK_PREVIEW_SHOWN: { unitId: string; targets: Array<{ unitId: string; position: Position }> };
   ATTACK_PREVIEW_HIDDEN: { unitId: string };
+  WEAPON_CHOICE_CHANGED: { unitId: string; choice: WeaponChoice };
   UNIT_MOVED: { unitId: string; from: Position; to: Position };
   UNIT_ATTACKED: { combat: CombatResult };
   UNIT_DESTROYED: { unitId: string };
@@ -31,6 +32,7 @@ interface EventMap {
   RESOURCES_CHANGED: { player: PlayerId; resources: number };
   UNIT_CONTESTED: { unitId: string; buildingId: string; enemiesCount: number };
   UNIT_TRAMPLED: { unitId: string; victimId: string; damage: number; destroyed: boolean };
+  UNIT_SHOVED: { unitId: string; victimId: string; from: Position; to: Position };
   BUILDING_CRUSHED: { unitId: string; buildingId: string; damage: number; destroyed: boolean };
   BUILDING_DESTROYED: { buildingId: string; position: Position };
   AMBUSHED: { unitId: string; position: Position };

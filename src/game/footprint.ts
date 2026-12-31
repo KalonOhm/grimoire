@@ -1,67 +1,85 @@
 // ============================================================================
 // FOOTPRINTS - units that cover more than one tile
 // ============================================================================
-// A unit's position is its top-left tile. A footprint-2 (titanic) unit covers
-// position, +1 right, +1 down and the diagonal. Its "centre vertex" is the
-// corner shared by those four tiles: (x + 1, y + 1) in tile-corner coordinates.
+// A footprint is the list of tiles a unit covers, worked out from its position.
+// A trihex unit's position is a hex vertex, and it covers the three hexes there.
+// A flower unit's position is a hex, and it covers that and the 6 around it.
+// This file is only about shape: rules for big units hang off their keywords.
 
-import { GameState, Position, Unit, Building } from './types';
-import { unitRegistry } from './registry';
+import { Footprint, GameState, Position, Unit, Building } from './types';
+import { unitHasKeyword, unitRegistry } from './registry';
+import { PixelPoint, distance, fromPixel, hexVertexTiles, hexesAround, inBounds, isHexVertex, nearestVertex, positionKey } from './grid';
 
-/** Footprint size of a unit (1 for normal units, 2 for titanic) */
-export function getUnitSize(unit: Unit): number {
-  return unitRegistry.get(unit.definitionId)?.footprint ?? 1;
+/** The size of a trihex footprint (3 hexes) */
+export const TRIHEX_SIZE = 2;
+/** The size of a flower footprint (7 hexes) */
+export const FLOWER_SIZE = 3;
+
+const FOOTPRINT_SIZES: Record<Footprint, number> = { single: 1, trihex: TRIHEX_SIZE, flower: FLOWER_SIZE };
+
+/** A footprint's size: how many tiles it is across at its widest */
+export function footprintSize(footprint: Footprint = 'single'): number {
+  return FOOTPRINT_SIZES[footprint];
 }
 
-/** Every tile covered by a footprint with its top-left tile at pos */
+/** Footprint size of a unit: 1 for single-tile units, 2 for 3 hexes, 3 for a flower */
+export function getUnitSize(unit: Unit): number {
+  return footprintSize(unitRegistry.get(unit.definitionId)?.footprint);
+}
+
+/** Every tile covered by a footprint centred on pos */
 export function getFootprintTiles(pos: Position, size: number): Position[] {
-  const tiles: Position[] = [];
-  for (let dy = 0; dy < size; dy++) {
-    for (let dx = 0; dx < size; dx++) {
-      tiles.push({ x: pos.x + dx, y: pos.y + dy });
-    }
-  }
-  return tiles;
+  if (isHexVertex(pos)) return hexVertexTiles(pos);
+  if (size === FLOWER_SIZE) return [{ x: pos.x, y: pos.y }, ...hexesAround(pos)];
+  return [pos];
 }
 
 export function getUnitTiles(unit: Unit): Position[] {
   return getFootprintTiles(unit.position, getUnitSize(unit));
 }
 
-export function footprintContains(pos: Position, size: number, x: number, y: number): boolean {
-  return x >= pos.x && x < pos.x + size && y >= pos.y && y < pos.y + size;
+export function unitCovers(unit: Unit, x: number, y: number): boolean {
+  return getUnitTiles(unit).some(t => t.x === x && t.y === y);
 }
 
-export function unitCovers(unit: Unit, x: number, y: number): boolean {
-  return footprintContains(unit.position, getUnitSize(unit), x, y);
+/** Where a unit of this size would stand if centred as near as possible to a pixel (may be off the board) */
+export function nearestStand(point: PixelPoint, size: number): Position {
+  // Only three-hex units have a corner at their centre
+  return size === TRIHEX_SIZE ? nearestVertex(point) : fromPixel(point);
+}
+
+/** The tiles a footprint newly covers when it moves one step */
+export function getEnteredTiles(from: Position, to: Position, size: number): Position[] {
+  const before = new Set(getFootprintTiles(from, size).map(positionKey));
+  return getFootprintTiles(to, size).filter(t => !before.has(positionKey(t)));
 }
 
 /**
- * Grid distance between two footprints: Manhattan distance between their
- * nearest tiles (0 if they overlap). For two 1-tile units this is plain
- * Manhattan distance, so range rules are unchanged for normal units.
+ * Grid distance between two footprints: the distance between their nearest
+ * tiles (0 if they overlap).
  */
 export function footprintDistance(aPos: Position, aSize: number, bPos: Position, bSize: number): number {
-  const gapX = Math.max(0, bPos.x - (aPos.x + aSize - 1), aPos.x - (bPos.x + bSize - 1));
-  const gapY = Math.max(0, bPos.y - (aPos.y + aSize - 1), aPos.y - (bPos.y + bSize - 1));
-  return gapX + gapY;
+  const bTiles = getFootprintTiles(bPos, bSize);
+  let nearest = Infinity;
+  for (const a of getFootprintTiles(aPos, aSize)) {
+    for (const b of bTiles) nearest = Math.min(nearest, distance(a, b));
+  }
+  return nearest;
 }
 
-/** Distance between two units, optionally with the first unit at another position */
-export function unitDistance(a: Unit, b: Unit, aPos: Position = a.position): number {
-  return footprintDistance(aPos, getUnitSize(a), b.position, getUnitSize(b));
+/** Distance between two units */
+export function unitDistance(a: Unit, b: Unit): number {
+  return footprintDistance(a.position, getUnitSize(a), b.position, getUnitSize(b));
 }
 
-/** True if a unit is orthogonally next to a (1-tile) building */
+/** True if a unit is next to a (1-tile) building */
 export function isUnitAdjacentToBuilding(unit: Unit, building: Building): boolean {
   return footprintDistance(unit.position, getUnitSize(unit), building.position, 1) === 1;
 }
 
 /** Whether a footprint at pos fits inside the map */
 export function footprintInBounds(pos: Position, size: number, state: GameState): boolean {
-  const height = state.map.length;
-  const width = state.map[0]?.length || 0;
-  return pos.x >= 0 && pos.y >= 0 && pos.x + size <= width && pos.y + size <= height;
+  return getFootprintTiles(pos, size).every(t => inBounds(t, state.grid));
 }
 
 /** Mark every tile the unit covers as holding it */
@@ -85,7 +103,7 @@ export function titanOnBuilding(state: GameState, building: Building): Unit | nu
   const content = state.map[building.position.y]?.[building.position.x]?.content;
   if (content?.type !== 'unit') return null;
   const unit = state.units.get(content.unitId);
-  return unit && getUnitSize(unit) > 1 ? unit : null;
+  return unit && unitHasKeyword(unit, 'titanic') ? unit : null;
 }
 
 /**
