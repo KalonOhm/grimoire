@@ -27,13 +27,13 @@ They hold the world down by being heavy. Children are weighed at birth, debts ar
 
 "Giants" is the everyday word for the Sexton and the Tollman.
 
-## The Unmoored *(planned)*
+## The Unmoored
 
 They have sold their weight. Their craft float because something, somewhere, is carrying the load for them: a village, a prisoner, a hill. They are graceful and polite, and they never ask where it goes.
 
 | Unit | What it is |
 |---|---|
-| **The Skimmer** *(Godot)* | One-rider hover bike. Name idea: Gadfly |
+| **The Skimmer** *(both games)* | One-rider hover bike, flown in threes. It leaves with a bow and a blade. Name idea: Gadfly |
 | **Drowned Moon** *(idea)* | Titanic hover vehicle, using the same lift as the Skimmer. A hull the size of a town drifts overhead, and everything under it gets heavier |
 
 Rule ideas for this side:

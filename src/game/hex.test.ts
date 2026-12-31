@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import hexRange from '../../data/maps/hex_range.json';
 import weighingGround from '../../data/maps/weighing_ground.json';
 import terrainData from '../../data/terrain/terrain.json';
-import unitData from '../../data/units/ballast.json';
+import ballast from '../../data/units/ballast.json';
+import unmoored from '../../data/units/unmoored.json';
 import { getValidTargets } from './combat';
 import { gameEngine } from './engine';
 import { distance, hexesAround, inBounds, positionKey } from './grid';
@@ -13,6 +14,7 @@ import { extendPath, findPath, getPathCost, getReachableTiles, isLegalPath, plan
 import { mapRegistry, terrainRegistry, unitRegistry } from './registry';
 import { HexCorner, MapData, PlayerId, Position, TerrainType, UnitDefinition } from './types';
 
+const unitData = [...ballast, ...unmoored];
 for (const t of terrainData) terrainRegistry.register(t as unknown as TerrainType);
 for (const u of unitData) unitRegistry.register(u as unknown as UnitDefinition);
 
@@ -133,7 +135,9 @@ describe('loading maps', () => {
   async function load(...maps: unknown[]) {
     const files: Record<string, unknown> = {
       '/data/terrain/terrain.json': terrainData,
-      '/data/units/ballast.json': unitData,
+      '/data/units/index.json': ['ballast.json', 'unmoored.json'],
+      '/data/units/ballast.json': ballast,
+      '/data/units/unmoored.json': unmoored,
       '/data/maps/index.json': maps.map((_, i) => `${i}.json`),
     };
     maps.forEach((map, i) => (files[`/data/maps/${i}.json`] = map));
@@ -396,5 +400,26 @@ describe('the Colossus', () => {
     const hit = (w: typeof auxiliary) => keys(getValidTargets(colossus, w, colossus.position, state).map(u => u.position));
     expect(hit(auxiliary)).toEqual(['4,4']);
     expect(hit(special!)).toEqual(['6,4']);
+  });
+});
+
+describe('the Skimmer', () => {
+  it('glides over water, enemies and buildings, and can stop on deep water', () => {
+    const terrain = Array.from({ length: 9 }, () => Array(9).fill('plains'));
+    terrain[4][4] = 'abyssal';
+    const { state, units: [skimmer] } = start([['skimmer', 1, 1, 4], ['iron_sow', 2, 2, 4]],
+      { terrain, buildings: [{ buildingType: 'city', position: p(3, 4), owner: 2 }] });
+    expect(getPathCost(skimmer, [p(2, 4), p(3, 4), p(4, 4)], state)).toBe(3);
+    const reachable = getReachableTiles(skimmer, state);
+    expect(reachable).toContainEqual(p(4, 4));
+    expect(reachable).not.toContainEqual(p(2, 4));
+    expect(reachable).not.toContainEqual(p(3, 4));
+  });
+
+  it('can be hurt by every unit in the game', () => {
+    for (const def of unitData) {
+      const weapons = Object.values(def.weapons) as { damage_vs_armor: Record<string, number> }[];
+      expect(Math.max(...weapons.map(w => w.damage_vs_armor.mounted)), def.name).toBeGreaterThan(0);
+    }
   });
 });

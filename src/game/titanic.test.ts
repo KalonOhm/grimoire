@@ -170,5 +170,9 @@ describe('unit validation', () => {
     expect(bad({ footprint: 2 })).toEqual(['Unit tollman: unknown footprint "2"']);
     expect(bad({ keywords: ['titanic', 'stride'] })).toEqual(['Unit tollman: unknown keyword "stride"']);
     expect(bad({ keywords: ['strides'] })).toEqual(['Unit tollman: a trihex unit needs the titanic keyword']);
+    const { auxiliary } = unitRegistry.get('tollman')!.weapons;
+    const { mounted: _, ...rest } = auxiliary.damage_vs_armor;
+    expect(bad({ weapons: { auxiliary: { ...auxiliary, damage_vs_armor: rest } } }))
+      .toEqual(['Unit tollman: Great Feet has no damage for mounted']);
   });
 });

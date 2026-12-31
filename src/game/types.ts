@@ -50,7 +50,7 @@ export type ArmorClass =
   | 'light_infantry'        // Featherweights
   | 'heavy_infantry'        // Plumbliners, the Hurled
   | 'super_heavy_infantry' // (none yet)
-  | 'mounted'               // Bikes and skimmers (none yet)
+  | 'mounted'               // Skimmer
   | 'light_vehicle'         // Jeeps and light skimmers (none yet)
   | 'medium_vehicle'        // Old Cough, Strider
   | 'heavy_vehicle'         // Iron Sow, Bastion, giants

@@ -37,20 +37,28 @@ export async function loadUnitData(): Promise<LoadResult> {
   const errors: string[] = [];
 
   try {
-    const response = await fetch('/data/units/ballast.json');
-    if (!response.ok) {
-      return { success: false, errors: [`Failed to load unit data: ${response.status}`] };
+    // One file per faction
+    const index = await fetch('/data/units/index.json');
+    if (!index.ok) {
+      return { success: false, errors: [`Failed to load unit index: ${index.status}`] };
     }
+    const files: string[] = await index.json();
 
-    const unitData: UnitDefinition[] = await response.json();
-
-    for (const unit of unitData) {
-      const validationErrors = validateUnitDefinition(unit);
-      if (validationErrors.length > 0) {
-        errors.push(...validationErrors);
+    for (const file of files) {
+      const response = await fetch(`/data/units/${file}`);
+      if (!response.ok) {
+        errors.push(`Failed to load units ${file}: ${response.status}`);
         continue;
       }
-      unitRegistry.register(unit);
+      const unitData: UnitDefinition[] = await response.json();
+      for (const unit of unitData) {
+        const validationErrors = validateUnitDefinition(unit);
+        if (validationErrors.length > 0) {
+          errors.push(...validationErrors);
+          continue;
+        }
+        unitRegistry.register(unit);
+      }
     }
 
     return { success: errors.length === 0, errors };

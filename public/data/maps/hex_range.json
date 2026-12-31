@@ -183,6 +183,22 @@
         "y": 2,
         "corner": "bottom"
       }
+    },
+    {
+      "definitionId": "skimmer",
+      "owner": 1,
+      "position": {
+        "x": 4,
+        "y": 7
+      }
+    },
+    {
+      "definitionId": "skimmer",
+      "owner": 2,
+      "position": {
+        "x": 9,
+        "y": 7
+      }
     }
   ],
   "buildings": [

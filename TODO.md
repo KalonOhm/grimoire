@@ -72,7 +72,9 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] Every unit, weapon, id and doc example has an original name; the current roster is the Ballast (`ballast.json`)
 - [ ] Check that "Grave Tonnage" isn't taken before publishing anything
 - [ ] Decide names for the jeep and the Skimmer (ideas in WORLD.md), then use them in both games
-- [ ] Second faction: the Unmoored (anti-gravity), with the Skimmer and the titanic hover vehicle. First units to use `hover`
+- [x] The Unmoored's first unit: the Skimmer (`unmoored.json`), also the first to use `hover`. Unit files are listed in `data/units/index.json`, one per faction
+- [ ] More Unmoored units, including the titanic hover vehicle
+- [ ] Skimmer idea: hit and run, spending leftover movement after attacking
 
 ### Explore: more factions (not now)
 The Ballast and the Unmoored are a start, not the limit. Aim for room for several factions, plus variants of each.
@@ -85,6 +87,7 @@ The Ballast and the Unmoored are a start, not the limit. Aim for room for severa
 - New units get original names and designs from the start
 
 ### Standalone systemic fixes (any time, independent of the phases)
+- [x] Twelve weapons had no damage for `mounted` armor, which made it immune to them. Filled in halfway between heavy infantry and light vehicles, and a missing value is now a loading error
 - [ ] One `getBaseDamage(weapon, armor)` replacing the 5 copied `damage_vs_armor` lookups (combat.ts 117/142/187/381, engine.ts 1493), then armor-class fallbacks (`titanic → heavy_vehicle`, `heavy_aircraft → aircraft`) → unblocks the aircraft split and titanic armor class without touching every weapon
 - [ ] Production tags: units declare `production_tags` + faction, building types declare which tags they build; build list = matching units → fixes build-list limits, factory types per class, and removes the hard-coded "Too large for a factory" check (engine.ts `getBuildOptions`)
 - [ ] Pure `simulateAttack(state, attacker, target)` returning main hit, retaliation and sweep hits; preview displays it, execution applies it → fixes missing sweep preview; also what an AI opponent needs
@@ -174,7 +177,7 @@ The Ballast and the Unmoored are a start, not the limit. Aim for room for severa
 - [x] Water tiers: shallows (blocks tread/tire; foot, mech, titanic wade), river (like shallows but mech 2, mount 3), lake (old "water"; titanic wade at 2, amphibious/hover/fly/naval OK), abyssal (only hover, fly, naval)
 - [x] New movement types: `jump` (jump packs - The Hurled), `titanic_walker` (Giants etc.), `amphibious` (amphibious vehicles). `hover` is now for hovercraft/skimmers that can hold position over abyssal water.
 - [x] `pass_only` terrain field: movement types that can cross a tile but not end there. Jump packs can cross lake/abyssal but must land on solid ground or shallows.
-- [ ] No units use `hover`, `amphibious` or `naval` yet - add skimmers / amphibious craft to exercise them (`mech` is used by the Strider) (`titanic_walker` is now used by the Giants)
+- [ ] No units use `amphibious` or `naval` yet (the Skimmer uses `hover`) (`mech` is used by the Strider) (`titanic_walker` is now used by the Giants)
 - [ ] Decide defense values for units standing in water (shallows -10, river -20, lake/abyssal 0 for now - e.g. should a Giant wading in a lake be easier to hit?)
 - [x] Proving Grounds has a water lane (shallows, lake, abyssal) on the right edge
 - [x] apply flyover to all buildings - works for the Hurled (hover movement)

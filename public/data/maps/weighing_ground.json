@@ -47,7 +47,9 @@
     {"definitionId": "hurled_squad", "owner": 1, "position": {"x": 4, "y": 10}},
     {"definitionId": "hurled_squad", "owner": 2, "position": {"x": 14, "y": 10}},
     {"definitionId": "thrown_anvil", "owner": 1, "position": {"x": 4, "y": 2}},
-    {"definitionId": "thrown_anvil", "owner": 2, "position": {"x": 14, "y": 2}}
+    {"definitionId": "thrown_anvil", "owner": 2, "position": {"x": 14, "y": 2}},
+    {"definitionId": "skimmer", "owner": 1, "position": {"x": 4, "y": 8}},
+    {"definitionId": "skimmer", "owner": 2, "position": {"x": 14, "y": 8}}
   ],
   "buildings": [
     {"buildingType": "hq", "position": {"x": 1, "y": 6}, "owner": 1},

@@ -121,5 +121,11 @@ export function validateUnitDefinition(def: UnitDefinition): string[] {
     }
   }
 
+  // A missing value would quietly make that armor immune: -1 says so on purpose
+  for (const weapon of [def.weapons.auxiliary, def.weapons.special]) {
+    const missing = weapon ? ARMOR_CLASSES.filter(armor => weapon.damage_vs_armor[armor] === undefined) : [];
+    if (weapon && missing.length > 0) errors.push(`Unit ${def.id}: ${weapon.name} has no damage for ${missing.join(', ')}`);
+  }
+
   return errors;
 }
