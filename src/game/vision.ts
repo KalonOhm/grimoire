@@ -34,7 +34,7 @@ export function updateVision(state: GameState): void {
       if (def.movement.type === 'foot' || def.movement.type === 'mech') {
         const currentTile = state.map[unit.position.y]?.[unit.position.x];
         if (currentTile && currentTile.terrainId === 'mountain') {
-          vision += 3;
+          vision += 2;
         }
       }
 

@@ -63,7 +63,9 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 ### Phase 6 - Hex test map & balance
 - [x] One small hex test map: Proving Grounds (`hex_range.json`, 15x9) - armies left and right, mirrored across a river with a bridge, fog off
 - [x] Add Giants to Proving Grounds (one of each per side, at the back)
-- [ ] Balance pass: hex areas are ~50% larger than square diamonds at the same radius - trim movement points, ranges, vision (mountain +3 bonus especially)
+- [x] Balance pass for movement, range and vision: Iron Sow 6 → 5, Old Cough 5 → 4, Thrown Anvil rockets 1-3 → 1-2, mountain vision +3 → +2. Armies start further apart, and `hex.test.ts` checks that nobody can attack on turn 1 on any map
+- [x] Skimmer made fast but fragile instead of a light Iron Sow: still moves 6, but 45 HP, range 1 and low damage, for 1,600
+- [ ] Balance pass for damage, HP and costs: needs real games
 - [x] The Crucible rebuilt for hexes (17x13): same idea (opposite corners, river pools, fog, neutral factories), now exactly the same for both sides when turned half way round. The square version is in git history (before this change)
 - [ ] Explore hex tactics: zone of control, flanking/support bonuses
 

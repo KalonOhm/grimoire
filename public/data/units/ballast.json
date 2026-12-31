@@ -145,7 +145,7 @@
     },
     "armor": "heavy_vehicle",
     "movement": {
-      "points": 6,
+      "points": 5,
       "type": "tread"
     },
     "vision": 3,
@@ -214,7 +214,7 @@
     },
     "armor": "medium_vehicle",
     "movement": {
-      "points": 5,
+      "points": 4,
       "type": "tread"
     },
     "vision": 2,
@@ -379,7 +379,7 @@
         "name": "Spite Rockets",
         "uses_ammo": true,
         "min_range": 1,
-        "max_range": 3,
+        "max_range": 2,
         "fire_after_move": true,
         "range_penalty_multiplier": 0.8,
         "damage_vs_armor": {

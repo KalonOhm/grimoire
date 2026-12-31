@@ -6,7 +6,7 @@ import weighingGround from '../../data/maps/weighing_ground.json';
 import terrainData from '../../data/terrain/terrain.json';
 import ballast from '../../data/units/ballast.json';
 import unmoored from '../../data/units/unmoored.json';
-import { getValidTargets } from './combat';
+import { getThreatenedTargets, getValidTargets } from './combat';
 import { gameEngine } from './engine';
 import { distance, hexesAround, inBounds, positionKey } from './grid';
 import { loadAllData } from './loader';
@@ -258,6 +258,17 @@ describe.each([hexRange, weighingGround, crucible])('the map $name', mapFile => 
   it('lets every unit get to the other side', () => {
     for (const id of new Set(mapFile.units.map(u => u.definitionId))) {
       expect(roam(id).some(pos => pos.x >= mapFile.width * 0.65), id).toBe(true);
+    }
+  });
+
+  it('has nobody in reach of an attack on turn 1', () => {
+    for (const player of [1, 2] as const) {
+      gameEngine.initialize({ ...(mapFile as unknown as MapData), fogOfWar: false });
+      const state = gameEngine.getState()!;
+      for (const unit of [...state.units.values()].filter(u => u.owner === player)) {
+        const targets = getThreatenedTargets(unit, getReachableTiles(unit, state), state);
+        expect(targets.map(t => t.definitionId), unit.definitionId).toEqual([]);
+      }
     }
   });
 

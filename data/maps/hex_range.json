@@ -187,16 +187,16 @@
       "definitionId": "skimmer",
       "owner": 1,
       "position": {
-        "x": 4,
-        "y": 7
+        "x": 1,
+        "y": 5
       }
     },
     {
       "definitionId": "skimmer",
       "owner": 2,
       "position": {
-        "x": 9,
-        "y": 7
+        "x": 12,
+        "y": 5
       }
     }
   ],
