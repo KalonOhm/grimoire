@@ -236,7 +236,8 @@ interface BuildingMarkerProps {
   isFogged: boolean;
 }
 
-function BuildingMarker({ building, center, beingCaptured, isFogged }: BuildingMarkerProps) {
+function BuildingMarker({ building, center, isFogged, ...props }: BuildingMarkerProps) {
+  const beingCaptured = props.beingCaptured && !isFogged; // would give away a hidden enemy
   const type = building.buildingType;
   let colors = building.owner !== null ? PLAYER_COLORS[building.owner as 1 | 2] : PLAYER_COLORS.neutral;
   // Ownership of fogged buildings is unknown, except HQs

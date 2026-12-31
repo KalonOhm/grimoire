@@ -1,6 +1,7 @@
 // The game rules on a hex map. The grid itself is tested in grid.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import hexRange from '../../data/maps/hex_range.json';
+import crucible from '../../data/maps/skirmish_1.json';
 import weighingGround from '../../data/maps/weighing_ground.json';
 import terrainData from '../../data/terrain/terrain.json';
 import ballast from '../../data/units/ballast.json';
@@ -12,6 +13,7 @@ import { loadAllData } from './loader';
 import { getUnitTiles } from './footprint';
 import { extendPath, findPath, getPathCost, getReachableTiles, isLegalPath, planMoveEffects } from './movement';
 import { mapRegistry, terrainRegistry, unitRegistry } from './registry';
+import { isUnitVisible, updateVision } from './vision';
 import { HexCorner, MapData, PlayerId, Position, TerrainType, UnitDefinition } from './types';
 
 const unitData = [...ballast, ...unmoored];
@@ -153,7 +155,7 @@ describe('loading maps', () => {
   });
 
   it('accepts the hex maps in the game', async () => {
-    expect((await load(hexRange, weighingGround)).warnings).toEqual([]);
+    expect((await load(hexRange, weighingGround, crucible)).warnings).toEqual([]);
   });
 
   it('keeps the Colossus off square maps', async () => {
@@ -249,7 +251,7 @@ describe('three-hex units', () => {
   });
 });
 
-describe.each([hexRange, weighingGround])('the map $name', mapFile => {
+describe.each([hexRange, weighingGround, crucible])('the map $name', mapFile => {
   /** Everywhere a unit could get to over many turns, with the board to itself */
   function roam(definitionId: string) {
     const map = mapFile as unknown as MapData;
@@ -263,21 +265,43 @@ describe.each([hexRange, weighingGround])('the map $name', mapFile => {
     return [...seen.values()];
   }
 
-  it('lets every unit cross the river', () => {
+  it('lets every unit get to the other side', () => {
     for (const id of new Set(mapFile.units.map(u => u.definitionId))) {
       expect(roam(id).some(pos => pos.x >= mapFile.width * 0.65), id).toBe(true);
     }
   });
 
   it('is the same for both sides', () => {
-    const mirror = ({ x, y, ...rest }: Position) => positionKey({ x: mapFile.width - 1 - (y % 2) - x, y, ...rest });
-    for (const row of mapFile.terrain.keys()) {
-      const last = mapFile.width - 1 - (row % 2);
-      for (let x = 0; x <= last; x++) expect(mapFile.terrain[row][x]).toBe(mapFile.terrain[row][last - x]);
+    const { width, height, terrain } = mapFile;
+    // Armies facing each other across the map are mirrored; from opposite corners, turned half way round
+    const turned = mapFile === crucible;
+    const opposite = ({ x, y, ...rest }: Position): Position =>
+      ({ x: width - 1 - (y % 2) - x, y: turned ? height - 1 - y : y, ...rest });
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width - (y % 2); x++) {
+        const o = opposite(p(x, y));
+        expect(terrain[o.y][o.x], `${x},${y}`).toBe(terrain[y][x]);
+      }
     }
-    const side = (owner: number, at: (pos: Position) => string) => (mapFile.units as MapData['units'])
-      .filter(u => u.owner === owner).map(u => `${u.definitionId} ${at(u.position)}`).sort();
-    expect(side(2, positionKey)).toEqual(side(1, mirror));
+    const { units, buildings } = mapFile as unknown as MapData;
+    const army = (owner: number, at: (pos: Position) => Position) =>
+      units.filter(u => u.owner === owner).map(u => `${u.definitionId} ${positionKey(at(u.position))}`).sort();
+    expect(army(2, pos => pos)).toEqual(army(1, opposite));
+    const owned = (at: (pos: Position) => Position, swap: boolean) => buildings
+      .map(b => `${b.buildingType} ${b.owner && swap ? 3 - b.owner : b.owner} ${positionKey(at(b.position))}`).sort();
+    expect(owned(opposite, true)).toEqual(owned(pos => pos, false));
+  });
+});
+
+describe('The Crucible', () => {
+  it('starts with neither army in sight of the other', () => {
+    gameEngine.initialize(crucible as unknown as MapData);
+    const state = gameEngine.getState()!;
+    for (const player of [1, 2] as const) {
+      state.activePlayer = player;
+      updateVision(state);
+      expect([...state.units.values()].filter(u => u.owner !== player && isUnitVisible(u, state))).toEqual([]);
+    }
   });
 });
 

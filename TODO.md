@@ -49,7 +49,7 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] Tri-hex (Tollman and Sexton): stands on a hex vertex and covers its 3 hexes. `Position` has an optional `corner` (`top` / `bottom`), and maps give one for these units. Each step follows an edge to the next vertex: leaves 1 hex, enters 1, keeps 2, so the triangle flips. Movement points unchanged (Tollman 4, Sexton 5, about 2 hexes): they should feel chunky
 - [x] Tri-hex on the board: token in the shape of its hexes, one outline around all three, a ghost that flips with the cursor, and a smaller corner-to-corner move arrow
 - [x] Play-test tri-hex movement: 4-5 points feels good. They look slow but cover ground like infantry
-- [ ] Decide whether square maps go
+- [ ] Decide whether square maps go (Proving Grounds is the last one in the menu)
 - Map rule: three-hex units always span two rows, so bridges and gaps meant for the Bastion must be 2 hexes wide (`hex.test.ts` checks every unit on Hex Proving Grounds can cross its river)
 - [x] Flower: centre hex + ring of 6, moves by centre hex, each step enters 3 new hexes and costs the worst of them. Hex maps only
 - [x] Strider (light walker): `single` footprint, `mech` movement, no titanic keyword. Crosses rivers and mountains; its Arc Lance (1-2) is for hunting vehicles. Can be built in factories
@@ -64,7 +64,7 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] One small hex test map: Hex Proving Grounds (`hex_range.json`, 15x9) - armies left and right, mirrored across a river with a bridge, fog off
 - [x] Add Giants to Hex Proving Grounds (one of each per side, at the back)
 - [ ] Balance pass: hex areas are ~50% larger than square diamonds at the same radius - trim movement points, ranges, vision (mountain +3 bonus especially)
-- [ ] Re-author The Crucible for hexes later, once the concept feels right (auto-converted maps look sheared)
+- [x] The Crucible rebuilt for hexes (17x13): same idea (opposite corners, river pools, fog, neutral factories), now exactly the same for both sides when turned half way round. The square version is in git history (before this change)
 - [ ] Explore hex tactics: zone of control, flanking/support bonuses
 
 ### Own identity - done
@@ -198,6 +198,7 @@ The Ballast and the Unmoored are a start, not the limit. Aim for room for severa
 - [x] Ambush stop: unit used to snap back to its start if the stop tile held a friendly it passed through. It now lands on the last tile on the path it could legally stop on (empty, not a building, not pass-only terrain).
 - [x] Ambush for aircraft: flyers are stopped by hidden enemy ground units they fly over. Aircraft should only be ambushed by hidden enemy aircraft (and maybe hover by hidden anything). Fixed in Roadmap Phase 2: ambush = step forbidden by `canPassThrough` on the real board
 - [x] Move preview vs pathing mismatch: vehicles were shown tiles behind enemy infantry that they couldn't actually move to. Decided: enemy ground units block vehicles and monsters. The highlight and the pathfinder now share one step rule (`getStepCost` in movement.ts).
+- [x] The capture flag and glow showed on buildings in the fog, giving away hidden enemies
 - [x] Blocked X markers were missing on some units in range. An X now marks every visible unit or building the mover has the movement to reach but can't stop on (orange = enemy, grey = own unit or building); a Giant is marked whole. Hidden enemies are no longer marked (this gave away units in the fog).
 - [x] Thrown Anvil used movement type "air" (left over from before air/fly were merged), so it couldn't move or be built - changed to "fly"
 - [x] Verify combat calculations still work
