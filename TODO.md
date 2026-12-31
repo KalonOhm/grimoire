@@ -48,10 +48,12 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] `strides` keyword (walkers): steps over units and tramples them
 - [x] Tri-hex (Questoris/Gallant-class): stands on a hex vertex and covers its 3 hexes. `Position` has an optional `corner` (`top` / `bottom`), and maps give one for these units. Each step follows an edge to the next vertex: leaves 1 hex, enters 1, keeps 2, so the triangle flips. Movement points unchanged (Questoris 4, Gallant 5, about 2 hexes): they should feel chunky
 - [x] Tri-hex on the board: token in the shape of its hexes, one outline around all three, a ghost that flips with the cursor, and a smaller corner-to-corner move arrow
-- [ ] Play-test tri-hex movement, then tune points (and decide whether square maps go)
+- [x] Play-test tri-hex movement: 4-5 points feels good. They look slow but cover ground like infantry
+- [ ] Decide whether square maps go
+- Map rule: three-hex units always span two rows, so bridges and gaps meant for the Bastion must be 2 hexes wide (`hex.test.ts` checks every unit on Hex Proving Grounds can cross its river)
 - [ ] Flower (Titan-class): centre hex + ring of 6, moves by centre hex, each step enters 3 new hexes and costs the worst of them; needs bigger maps
-- [ ] Strider (light walker): `single` footprint, `mech` movement, no titanic keyword
-- [ ] Bastion (super-heavy tank): `trihex`, `tread`, `titanic` but not `strides`. The rules are in and tested: enemy-held hexes and friendly vehicles block it, it passes friendly infantry (and they pass it), it crushes buildings and can be ambushed. Needs the unit itself
+- [x] Strider (light walker): `single` footprint, `mech` movement, no titanic keyword. Crosses rivers and mountains; its Arc Lance (1-2) is for hunting vehicles. Can be built in factories
+- [x] Bastion (super-heavy tank): `trihex`, `tread`, `titanic` but not `strides`. The rules are in and tested: enemy-held hexes and friendly vehicles block it, it passes friendly infantry (and they pass it), it crushes buildings and can be ambushed. A mobile fortress: its Breaker Cannon (2-5) can't fire after moving
 - [ ] Colossus: one test flower unit
 
 ### Phase 6 - Hex test map & balance
@@ -68,7 +70,7 @@ The game needs its own world, names and look before it is shared. Names saved so
 - **Colossus** - the largest walker, 7 hexes
 
 - [ ] Collect more name ideas here: the game itself, factions, the 3-hex walkers, infantry, tanks, aircraft, weapons
-- [ ] Give every current unit and weapon an original name and design (the whole roster in `space_marines.json` uses Warhammer 40k names or close to it), along with the faction id, the file name and the ids used in maps and tests
+- [ ] Give every current unit and weapon an original name and design (the whole roster in `space_marines.json` uses Warhammer 40k names or close to it), along with the faction id (the Strider and Bastion are `unaligned` until there is an original faction), the file name and the ids used in maps and tests
 - [ ] Replace the 40k examples in the docs and in the armor-class comments in `types.ts`
 - [ ] New units get original names from the start
 
@@ -162,7 +164,7 @@ The game needs its own world, names and look before it is shared. Names saved so
 - [x] Water tiers: shallows (blocks tread/tire; foot, mech, titanic wade), river (like shallows but mech 2, mount 3), lake (old "water"; titanic wade at 2, amphibious/hover/fly/naval OK), abyssal (only hover, fly, naval)
 - [x] New movement types: `jump` (jump packs - Assault Jump Squad), `titanic_walker` (Knights etc.), `amphibious` (amphibious vehicles). `hover` is now for hovercraft/skimmers that can hold position over abyssal water.
 - [x] `pass_only` terrain field: movement types that can cross a tile but not end there. Jump packs can cross lake/abyssal but must land on solid ground or shallows.
-- [ ] No units use `hover`, `mech`, `amphibious` or `naval` yet - add walkers / skimmers / amphibious craft to exercise them (`titanic_walker` is now used by the Knights)
+- [ ] No units use `hover`, `amphibious` or `naval` yet - add skimmers / amphibious craft to exercise them (`mech` is used by the Strider) (`titanic_walker` is now used by the Knights)
 - [ ] Decide defense values for units standing in water (shallows -10, river -20, lake/abyssal 0 for now - e.g. should a Knight wading in a lake be easier to hit?)
 - [x] Proving Grounds has a water lane (shallows, lake, abyssal) on the right edge
 - [x] apply flyover to all buildings - works for assault jump squad (hover movement)

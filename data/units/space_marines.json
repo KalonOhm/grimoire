@@ -527,5 +527,148 @@
     "trample_damage_pct": 10,
     "crush_damage": 2,
     "label": "KG"
+  },
+  {
+    "id": "strider",
+    "name": "Strider",
+    "faction": "unaligned",
+    "category": "vehicle",
+    "cost": 4500,
+    "roster": {
+      "model_count": 1,
+      "hp_per_model": 90
+    },
+    "combat_model": "stepped",
+    "damaged_threshold": 40,
+    "damaged_effects": {
+      "damage_multiplier": 0.5,
+      "movement_modifier": -1
+    },
+    "armor": "medium_vehicle",
+    "movement": {
+      "points": 4,
+      "type": "mech"
+    },
+    "vision": 3,
+    "supply": 80,
+    "ammo": 6,
+    "can_capture": false,
+    "transport_tags_allowed": [],
+    "weapons": {
+      "auxiliary": {
+        "name": "Ram Claw",
+        "uses_ammo": false,
+        "min_range": 1,
+        "max_range": 1,
+        "fire_after_move": true,
+        "range_penalty_multiplier": 1.0,
+        "damage_vs_armor": {
+          "light_infantry": 30,
+          "heavy_infantry": 25,
+          "super_heavy_infantry": 15,
+          "mounted": 25,
+          "light_vehicle": 35,
+          "medium_vehicle": 30,
+          "heavy_vehicle": 20,
+          "fortification": 10,
+          "aircraft": -1
+        }
+      },
+      "special": {
+        "name": "Arc Lance",
+        "uses_ammo": true,
+        "min_range": 1,
+        "max_range": 2,
+        "fire_after_move": true,
+        "range_penalty_multiplier": 0.8,
+        "damage_vs_armor": {
+          "light_infantry": 30,
+          "heavy_infantry": 30,
+          "super_heavy_infantry": 40,
+          "mounted": 35,
+          "light_vehicle": 60,
+          "medium_vehicle": 60,
+          "heavy_vehicle": 50,
+          "fortification": 25,
+          "aircraft": -1
+        }
+      }
+    },
+    "sprite": "strider",
+    "label": "St"
+  },
+  {
+    "id": "bastion",
+    "name": "Bastion",
+    "faction": "unaligned",
+    "category": "vehicle",
+    "keywords": [
+      "titanic"
+    ],
+    "cost": 13000,
+    "roster": {
+      "model_count": 1,
+      "hp_per_model": 220
+    },
+    "combat_model": "stepped",
+    "damaged_threshold": 40,
+    "damaged_effects": {
+      "damage_multiplier": 0.5,
+      "movement_modifier": -1
+    },
+    "armor": "heavy_vehicle",
+    "movement": {
+      "points": 4,
+      "type": "tread"
+    },
+    "vision": 2,
+    "supply": 60,
+    "ammo": 6,
+    "can_capture": false,
+    "transport_tags_allowed": [],
+    "weapons": {
+      "auxiliary": {
+        "name": "Hull Repeaters",
+        "uses_ammo": false,
+        "min_range": 1,
+        "max_range": 2,
+        "fire_after_move": true,
+        "range_penalty_multiplier": 0.8,
+        "damage_vs_armor": {
+          "light_infantry": 45,
+          "heavy_infantry": 35,
+          "super_heavy_infantry": 20,
+          "mounted": 35,
+          "light_vehicle": 15,
+          "medium_vehicle": 8,
+          "heavy_vehicle": 4,
+          "fortification": 4,
+          "aircraft": -1
+        }
+      },
+      "special": {
+        "name": "Breaker Cannon",
+        "uses_ammo": true,
+        "min_range": 2,
+        "max_range": 5,
+        "fire_after_move": false,
+        "range_penalty_multiplier": 1.0,
+        "damage_vs_armor": {
+          "light_infantry": 65,
+          "heavy_infantry": 60,
+          "super_heavy_infantry": 55,
+          "mounted": 60,
+          "light_vehicle": 80,
+          "medium_vehicle": 75,
+          "heavy_vehicle": 70,
+          "fortification": 50,
+          "aircraft": -1
+        }
+      }
+    },
+    "sprite": "bastion",
+    "footprint": "trihex",
+    "crush_damage": 2,
+    "label": "Ba"
   }
 ]

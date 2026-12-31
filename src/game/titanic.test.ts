@@ -102,7 +102,7 @@ describe('Knights', () => {
     const { buildings: [factory] } = setup(OPEN, [['scout_squad', 1, 0, 0], ['scout_squad', 2, 7, 3]], [['factory', 1, 3, 2]]);
     const options = gameEngine.getBuildOptions(factory.id);
     const tooLarge = options.filter(o => o.reason === 'Too large for a factory').map(o => o.definition.id).sort();
-    expect(tooLarge).toEqual(['knight_gallant', 'knight_questoris']);
+    expect(tooLarge).toEqual(['bastion', 'knight_gallant', 'knight_questoris']);
   });
 
   it('keep their terrain costs', () => {
@@ -130,19 +130,9 @@ describe('Knights', () => {
   });
 });
 
-describe('a titanic unit that does not stride', () => {
-  const tank: UnitDefinition = {
-    ...unitRegistry.get('predator_tank')!,
-    id: 'test_super_heavy',
-    footprint: 'trihex',
-    keywords: ['titanic'],
-    trample_damage_pct: 10, // ignored without strides
-    crush_damage: 2,
-  };
-  beforeEach(() => unitRegistry.register(tank));
-
+describe('the Bastion, titanic but not striding', () => {
   const crossing = (id: string, owner: PlayerId) => {
-    const { state, units: [mover] } = setup(OPEN, [[tank.id, 1, 0, 0], [id, owner, 2, 0]]);
+    const { state, units: [mover] } = setup(OPEN, [['bastion', 1, 0, 0], [id, owner, 2, 0]]);
     return getPathCost(mover, [p(1, 0), p(2, 0), p(3, 0)], state) !== null;
   };
 
@@ -155,7 +145,7 @@ describe('a titanic unit that does not stride', () => {
 
   it('still crushes buildings', () => {
     const { units: [mover], buildings: [city] } = setup(OPEN,
-      [[tank.id, 1, 0, 0], ['scout_squad', 2, 7, 3]], [['city', 2, 2, 0]]);
+      [['bastion', 1, 0, 0], ['scout_squad', 2, 7, 3]], [['city', 2, 2, 0]]);
     move(mover, [p(1, 0), p(2, 0)]);
     expect(mover.position).toEqual(p(2, 0));
     expect(city.hp).toBe(city.maxHp - 2);
@@ -163,8 +153,8 @@ describe('a titanic unit that does not stride', () => {
 
   it('can be ambushed, and tramples nothing', () => {
     const { units: [mover, hidden] } = setup(['........', '....F...'],
-      [[tank.id, 1, 0, 0], ['intercessor_squad', 2, 4, 1]], [], true);
-    move(mover, [p(1, 0), p(2, 0), p(3, 0)]);
+      [['bastion', 1, 1, 0], ['intercessor_squad', 2, 4, 1]], [], true);
+    move(mover, [p(2, 0), p(3, 0)]);
     expect(mover.position).toEqual(p(2, 0));
     expect(mover.hasActed).toBe(true);
     expect(hidden.currentHp).toBe(hidden.maxHp);

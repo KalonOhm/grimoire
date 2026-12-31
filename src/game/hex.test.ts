@@ -1,5 +1,6 @@
 // The game rules on a hex map. The grid itself is tested in grid.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import hexRange from '../../data/maps/hex_range.json';
 import terrainData from '../../data/terrain/terrain.json';
 import unitData from '../../data/units/space_marines.json';
 import { getValidTargets } from './combat';
@@ -231,5 +232,48 @@ describe('three-hex units', () => {
     ]);
     const sword = unitRegistry.get('knight_gallant')!.weapons.special!;
     expect(keys(getValidTargets(knight, sword, knight.position, state).map(u => u.position))).toEqual(['2,3', '5,4']);
+  });
+});
+
+describe('Hex Proving Grounds', () => {
+  /** Everywhere a unit could get to over many turns, with the board to itself */
+  function roam(definitionId: string) {
+    const map = hexRange as unknown as MapData;
+    gameEngine.initialize({ ...map, units: map.units.filter(u => u.definitionId === definitionId && u.owner === 1) });
+    const state = gameEngine.getState()!;
+    const [unit] = state.units.values();
+    const seen = new Map([[positionKey(unit.position), unit.position]]);
+    for (const from of seen.values()) { // grows as it goes
+      for (const to of getReachableTiles({ ...unit, position: from }, state)) seen.set(positionKey(to), to);
+    }
+    return [...seen.values()];
+  }
+
+  it('lets every unit cross the river', () => {
+    for (const id of new Set(hexRange.units.map(u => u.definitionId))) {
+      expect(roam(id).some(pos => pos.x >= 10), id).toBe(true);
+    }
+  });
+
+  it('is the same for both sides', () => {
+    const mirror = ({ x, y, ...rest }: Position) => positionKey({ x: hexRange.width - 1 - (y % 2) - x, y, ...rest });
+    for (const row of hexRange.terrain.keys()) {
+      const last = hexRange.width - 1 - (row % 2);
+      for (let x = 0; x <= last; x++) expect(hexRange.terrain[row][x]).toBe(hexRange.terrain[row][last - x]);
+    }
+    const side = (owner: number, at: (pos: Position) => string) => (hexRange.units as MapData['units'])
+      .filter(u => u.owner === owner).map(u => `${u.definitionId} ${at(u.position)}`).sort();
+    expect(side(2, positionKey)).toEqual(side(1, mirror));
+  });
+});
+
+describe('the Strider', () => {
+  it('wades rivers and walks over mountains, where tanks are stuck', () => {
+    const terrain = Array.from({ length: 9 }, () => Array(9).fill('plains'));
+    terrain[4][5] = 'river';
+    terrain[4][6] = 'mountain';
+    const { state, units: [strider, tank] } = start([['strider', 1, 4, 4], ['predator_tank', 1, 4, 5]], { terrain });
+    expect(getPathCost(strider, [p(5, 4), p(6, 4)], state)).toBe(3);
+    expect(getPathCost(tank, [p(5, 4)], state)).toBeNull();
   });
 });

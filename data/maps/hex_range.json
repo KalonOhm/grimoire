@@ -2,7 +2,7 @@
   "id": "hex_range",
   "name": "Hex Proving Grounds",
   "gridType": "hex",
-  "description": "Hex test map. Pointy-top hexes, odd rows shifted right. The armies face each other left and right across a shallow river with a bridge on the road and deeper river crossings either side of it. Each side has an HQ, a factory, a city and one of every unit. The two Knights start at the back and cover three hexes each, moving from corner to corner. Two neutral cities on each bank are up for capture. Fog of war is off.",
+  "description": "Hex test map. Pointy-top hexes, odd rows shifted right. The armies face each other left and right across a shallow river with a deeper stretch in the middle, crossed by a road bridge two hexes wide so that three-hex tanks fit. Each side has an HQ, a factory, a city and one of every unit. The two Knights and the Bastion cover three hexes each, moving from corner to corner. Two neutral cities on each bank are up for capture. Fog of war is off.",
   "width": 15,
   "height": 9,
   "fogOfWar": false,
@@ -10,7 +10,7 @@
     ["mountain", "mountain", "plains", "plains", "forest", "plains", "plains", "shallows", "plains", "plains", "forest", "plains", "plains", "mountain", "mountain"],
     ["plains", "plains", "plains", "plains", "forest", "plains", "shallows", "shallows", "plains", "forest", "plains", "plains", "plains", "plains", "plains"],
     ["lake", "plains", "plains", "plains", "plains", "plains", "plains", "shallows", "plains", "plains", "plains", "plains", "plains", "plains", "lake"],
-    ["lake", "plains", "plains", "plains", "plains", "forest", "river", "river", "forest", "plains", "plains", "plains", "plains", "lake", "plains"],
+    ["lake", "plains", "plains", "plains", "plains", "road", "bridge", "bridge", "road", "plains", "plains", "plains", "plains", "lake", "plains"],
     ["plains", "plains", "road", "road", "road", "road", "road", "bridge", "road", "road", "road", "road", "road", "plains", "plains"],
     ["plains", "plains", "forest", "plains", "plains", "ruins", "river", "river", "ruins", "plains", "plains", "forest", "plains", "plains", "plains"],
     ["plains", "plains", "plains", "plains", "lake", "shallows", "plains", "shallows", "plains", "shallows", "lake", "plains", "plains", "plains", "plains"],
@@ -147,6 +147,40 @@
       "position": {
         "x": 12,
         "y": 7,
+        "corner": "bottom"
+      }
+    },
+    {
+      "definitionId": "strider",
+      "owner": 1,
+      "position": {
+        "x": 2,
+        "y": 6
+      }
+    },
+    {
+      "definitionId": "strider",
+      "owner": 2,
+      "position": {
+        "x": 12,
+        "y": 6
+      }
+    },
+    {
+      "definitionId": "bastion",
+      "owner": 1,
+      "position": {
+        "x": 2,
+        "y": 2,
+        "corner": "bottom"
+      }
+    },
+    {
+      "definitionId": "bastion",
+      "owner": 2,
+      "position": {
+        "x": 12,
+        "y": 2,
         "corner": "bottom"
       }
     }
