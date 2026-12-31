@@ -1,0 +1,200 @@
+{
+  "id": "hex_range",
+  "name": "Hex Proving Grounds",
+  "gridType": "hex",
+  "description": "Hex test map. Pointy-top hexes, odd rows shifted right. The armies face each other left and right across a shallow river with a bridge on the road and deeper river crossings either side of it. Each side has an HQ, a factory, a city and one of every unit except the Knights, which can't go on hexes yet. Two neutral cities on each bank are up for capture. Fog of war is off.",
+  "width": 15,
+  "height": 9,
+  "fogOfWar": false,
+  "terrain": [
+    ["mountain", "mountain", "plains", "plains", "forest", "plains", "plains", "shallows", "plains", "plains", "forest", "plains", "plains", "mountain", "mountain"],
+    ["plains", "plains", "plains", "plains", "forest", "plains", "shallows", "shallows", "plains", "forest", "plains", "plains", "plains", "plains", "plains"],
+    ["lake", "plains", "plains", "plains", "plains", "plains", "plains", "shallows", "plains", "plains", "plains", "plains", "plains", "plains", "lake"],
+    ["lake", "plains", "plains", "plains", "plains", "forest", "river", "river", "forest", "plains", "plains", "plains", "plains", "lake", "plains"],
+    ["plains", "plains", "road", "road", "road", "road", "road", "bridge", "road", "road", "road", "road", "road", "plains", "plains"],
+    ["plains", "plains", "forest", "plains", "plains", "ruins", "river", "river", "ruins", "plains", "plains", "forest", "plains", "plains", "plains"],
+    ["plains", "plains", "plains", "plains", "lake", "shallows", "plains", "shallows", "plains", "shallows", "lake", "plains", "plains", "plains", "plains"],
+    ["plains", "plains", "plains", "plains", "plains", "plains", "shallows", "shallows", "plains", "plains", "plains", "plains", "plains", "plains", "plains"],
+    ["forest", "plains", "plains", "mountain", "mountain", "plains", "plains", "shallows", "plains", "plains", "mountain", "mountain", "plains", "plains", "forest"]
+  ],
+  "units": [
+    {
+      "definitionId": "intercessor_squad",
+      "owner": 1,
+      "position": {
+        "x": 3,
+        "y": 1
+      }
+    },
+    {
+      "definitionId": "intercessor_squad",
+      "owner": 2,
+      "position": {
+        "x": 10,
+        "y": 1
+      }
+    },
+    {
+      "definitionId": "predator_tank",
+      "owner": 1,
+      "position": {
+        "x": 3,
+        "y": 2
+      }
+    },
+    {
+      "definitionId": "predator_tank",
+      "owner": 2,
+      "position": {
+        "x": 11,
+        "y": 2
+      }
+    },
+    {
+      "definitionId": "scout_squad",
+      "owner": 1,
+      "position": {
+        "x": 3,
+        "y": 3
+      }
+    },
+    {
+      "definitionId": "scout_squad",
+      "owner": 2,
+      "position": {
+        "x": 10,
+        "y": 3
+      }
+    },
+    {
+      "definitionId": "whirlwind_tank",
+      "owner": 1,
+      "position": {
+        "x": 3,
+        "y": 5
+      }
+    },
+    {
+      "definitionId": "whirlwind_tank",
+      "owner": 2,
+      "position": {
+        "x": 10,
+        "y": 5
+      }
+    },
+    {
+      "definitionId": "assault_jump_squad",
+      "owner": 1,
+      "position": {
+        "x": 3,
+        "y": 6
+      }
+    },
+    {
+      "definitionId": "assault_jump_squad",
+      "owner": 2,
+      "position": {
+        "x": 11,
+        "y": 6
+      }
+    },
+    {
+      "definitionId": "stormtalon_gunship",
+      "owner": 1,
+      "position": {
+        "x": 3,
+        "y": 7
+      }
+    },
+    {
+      "definitionId": "stormtalon_gunship",
+      "owner": 2,
+      "position": {
+        "x": 10,
+        "y": 7
+      }
+    }
+  ],
+  "buildings": [
+    {
+      "buildingType": "hq",
+      "position": {
+        "x": 1,
+        "y": 4
+      },
+      "owner": 1
+    },
+    {
+      "buildingType": "hq",
+      "position": {
+        "x": 13,
+        "y": 4
+      },
+      "owner": 2
+    },
+    {
+      "buildingType": "factory",
+      "position": {
+        "x": 1,
+        "y": 2
+      },
+      "owner": 1
+    },
+    {
+      "buildingType": "factory",
+      "position": {
+        "x": 13,
+        "y": 2
+      },
+      "owner": 2
+    },
+    {
+      "buildingType": "city",
+      "position": {
+        "x": 1,
+        "y": 6
+      },
+      "owner": 1
+    },
+    {
+      "buildingType": "city",
+      "position": {
+        "x": 13,
+        "y": 6
+      },
+      "owner": 2
+    },
+    {
+      "buildingType": "city",
+      "position": {
+        "x": 5,
+        "y": 1
+      },
+      "owner": null
+    },
+    {
+      "buildingType": "city",
+      "position": {
+        "x": 8,
+        "y": 1
+      },
+      "owner": null
+    },
+    {
+      "buildingType": "city",
+      "position": {
+        "x": 5,
+        "y": 7
+      },
+      "owner": null
+    },
+    {
+      "buildingType": "city",
+      "position": {
+        "x": 8,
+        "y": 7
+      },
+      "owner": null
+    }
+  ]
+}

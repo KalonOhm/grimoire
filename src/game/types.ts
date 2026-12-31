@@ -88,6 +88,12 @@ export interface DamagedEffects {
 
 // Weapon definition with all combat parameters
 // Damage is looked up by defender's armor class, not defender's unit type
+/** One of a unit's two weapon mounts */
+export type WeaponSlot = 'auxiliary' | 'special';
+
+/** Which weapon to attack with: 'auto' picks the best one for each target */
+export type WeaponChoice = 'auto' | WeaponSlot;
+
 export interface Weapon {
   name: string;                          // Display name
   uses_ammo: boolean;                   // Whether weapon consumes ammo
@@ -362,6 +368,10 @@ export interface GameState {
   attackPreview: {
     targets: Array<{ unitId: string; position: Position }>;
   } | null;
+
+  // Weapon the selected unit attacks with (Tab cycles it): 'auto' picks the
+  // best weapon for each target
+  weaponChoice: WeaponChoice;
 
   // Unit production: chosen unit and the tiles it can be placed on
   buildPreview: {

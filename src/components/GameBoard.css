@@ -14,53 +14,100 @@
   box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
 }
 
-.fog-overlay {
+/* The board itself: tiles, highlights and buildings, drawn as SVG polygons */
+.board-svg {
   position: absolute;
   top: 0;
   left: 0;
-  width: 100%;
-  height: 100%;
-  background-color: rgba(0, 0, 0, 0.4);
-  pointer-events: none;
-  z-index: 1;
+  overflow: visible;
 }
 
 .tile {
-  position: absolute;
-  border: 1px solid rgba(51, 51, 51, 0.3);
   cursor: pointer;
-  transition: all 0.1s ease;
 }
 
-.tile:hover {
-  filter: brightness(1.2);
+.tile-terrain {
+  stroke: rgba(51, 51, 51, 0.3);
+  stroke-width: 1;
+}
+
+.tile-overlay,
+.tile-fog,
+.tile-hover,
+.tile-outline,
+.tile-blocked-x {
+  pointer-events: none;
+}
+
+.tile-hover {
+  fill: #ffffff;
+  fill-opacity: 0;
+  transition: fill-opacity 0.1s ease;
+}
+
+.tile:hover .tile-hover {
+  fill-opacity: 0.15;
+}
+
+.tile-fog {
+  fill: rgba(0, 0, 0, 0.4);
 }
 
 .tile-reachable {
-  background-color: rgba(68, 136, 255, 0.4) !important;
+  fill: url(#stripes-reachable);
+}
+
+.tile-titan-zone {
+  fill: url(#stripes-titan-zone);
 }
 
 .tile-blocked {
-  background: 
-    linear-gradient(to top right, transparent 45%, rgba(60, 60, 60, 0.7) 45%, rgba(60, 60, 60, 0.7) 55%, transparent 55%),
-    linear-gradient(to top left, transparent 45%, rgba(60, 60, 60, 0.7) 45%, rgba(60, 60, 60, 0.7) 55%, transparent 55%),
-    rgba(180, 180, 180, 0.25) !important;
+  fill: rgba(180, 180, 180, 0.25);
 }
 
-.tile-blocked-enemy {
-  background: 
-    linear-gradient(to top right, transparent 45%, rgba(255, 165, 0, 0.9) 45%, rgba(255, 165, 0, 0.9) 55%, transparent 55%),
-    linear-gradient(to top left, transparent 45%, rgba(255, 165, 0, 0.9) 45%, rgba(255, 165, 0, 0.9) 55%, transparent 55%),
-    rgba(180, 180, 180, 0.25) !important;
+.tile-blocked-x {
+  stroke: rgba(60, 60, 60, 0.7);
+  stroke-width: 6;
+}
+
+.tile-blocked-x-enemy {
+  stroke: rgba(255, 165, 0, 0.9);
 }
 
 .tile-attack-target {
-  background-color: rgba(255, 68, 68, 0.4) !important;
+  fill: url(#stripes-attack);
 }
 
-.tile-unit-selected,
-.tile-building-selected {
-  box-shadow: inset 0 0 0 3px #ffff00;
+.tile-spawn {
+  fill: url(#stripes-spawn);
+}
+
+.tile-threat {
+  fill: url(#stripes-threat);
+}
+
+.tile-threat-target {
+  fill: url(#stripes-threat-target);
+}
+
+.tile-outline {
+  fill: none;
+  stroke-linejoin: round;
+}
+
+.tile-outline-selected {
+  stroke: #ffff00;
+  stroke-width: 3;
+}
+
+.tile-outline-target {
+  stroke: rgba(255, 60, 60, 0.95);
+  stroke-width: 3;
+}
+
+.tile-outline-spawn {
+  stroke: rgba(255, 210, 80, 0.9);
+  stroke-width: 2;
 }
 
 .tile-terrain-hint {
@@ -74,13 +121,6 @@
 }
 
 .building {
-  position: absolute;
-  width: 0;
-  height: 0;
-  border-left: 18px solid transparent;
-  border-right: 18px solid transparent;
-  border-bottom: 24px solid #888888;
-  transform: translate(-50%, -50%);
   pointer-events: none;
 }
 
@@ -113,13 +153,12 @@
 }
 
 .building-capture-indicator {
-  position: absolute;
-  top: -14px;
-  left: 50%;
-  transform: translateX(-50%);
   font-size: 14px;
-  color: #ffd700;
-  text-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+  fill: #ffd700;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.6);
+  stroke-width: 2px;
 }
 
 .capture-indicator {
@@ -191,12 +230,6 @@
 
 /* Unit production */
 
-.tile-spawn {
-  background-color: rgba(255, 210, 80, 0.45) !important;
-  box-shadow: inset 0 0 0 2px rgba(255, 210, 80, 0.9);
-  cursor: pointer;
-}
-
 .build-panel .build-title {
   font-size: 12px;
   text-transform: uppercase;
@@ -258,10 +291,6 @@
   font-size: 26px;
 }
 
-.tile-titan-zone {
-  box-shadow: inset 0 0 0 999px rgba(68, 136, 255, 0.18);
-}
-
 .titan-vertex {
   position: absolute;
   width: 12px;
@@ -284,13 +313,12 @@
 }
 
 .building-busy-indicator {
-  position: absolute;
-  top: -10px;
-  left: 50%;
-  transform: translateX(-50%);
   font-size: 13px;
-  color: #ffb347;
-  text-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
+  fill: #ffb347;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.7);
+  stroke-width: 2px;
 }
 
 /* Shown for a moment where a hidden enemy stopped a move */
@@ -306,4 +334,35 @@
   white-space: nowrap;
   pointer-events: none;
   z-index: 20;
+}
+
+/* The selected unit's weapon choice; Tab cycles it */
+.weapon-badge {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.8);
+  color: #dddddd;
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.weapon-badge-manual {
+  border-color: rgba(255, 150, 60, 0.8);
+  color: #ffffff;
+}
+
+.weapon-badge-key {
+  padding: 0 4px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 3px;
+  font-size: 9px;
+  color: #aaaaaa;
 }

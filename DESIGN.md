@@ -7,7 +7,7 @@ GrimWars: Dark Future is a turn-based tactical strategy game inspired by Advance
 ## Technology Stack
 
 - **Frontend**: React 18 + TypeScript
-- **Rendering**: React DOM (`GameBoard.tsx`); an SVG hex board is planned. Phaser 4 is deferred - see "Planned Direction → Rendering"
+- **Rendering**: React (`GameBoard.tsx`): the board is SVG polygons (hex or square), units and menus are HTML on top. Phaser 4 is deferred - see "Planned Direction → Rendering"
 - **Bundler**: Vite 5
 - **Distribution**: Browser-based (shareable link)
 
@@ -190,7 +190,7 @@ interface UnitDefinition {
 
 ## Planned Direction
 
-Agreed in planning. Done so far: the `grid.ts` extraction and its unit tests (Roadmap Phases 0-1), the movement rework (Phase 2) and the hex math (Phase 3). The step-by-step checklist is in TODO.md → "Roadmap". Guiding rule: make it work first, make it better later. Prove the hex concept with simple visuals before investing in animation, zoom or a new renderer.
+Agreed in planning. Done so far: the `grid.ts` extraction and its unit tests (Roadmap Phases 0-1), the movement rework (Phase 2), the hex math (Phase 3) and the SVG hex board (Phase 4). The step-by-step checklist is in TODO.md → "Roadmap". Guiding rule: make it work first, make it better later. Prove the hex concept with simple visuals before investing in animation, zoom or a new renderer.
 
 ### Hex Grid
 
@@ -274,7 +274,7 @@ These replace special cases or copied rules with one mechanism each:
 
 **Active (Current):** React-based rendering via `GameBoard.tsx`
 - All game rendering (terrain, units, buildings) uses React components
-- Tile overlays (selection, movement previews) rendered via CSS
+- Tiles, highlights and buildings are SVG polygons; units, path dots and menus are HTML positioned with `toPixel`
 - Game logic remains framework-agnostic in `src/game/`
 
 **Removed:** the unused Phaser 4 scene and dependency (Roadmap Phase 0); see "Planned Direction → Rendering"

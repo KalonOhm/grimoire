@@ -4,15 +4,101 @@
 // Implements the Advance Wars-style deterministic combat formula.
 // All damage is calculated once with no randomness in the MVP.
 
-import { Unit, Weapon, CombatResult, Position, ArmorClass, GameState } from './types';
+import { Unit, Weapon, WeaponChoice, WeaponSlot, CombatResult, Position, ArmorClass, GameState } from './types';
 import { unitRegistry, terrainRegistry } from './registry';
 import { isUnitVisible } from './vision';
-import { getUnitSize, getUnitTiles, footprintDistance } from './footprint';
-import { Grid } from './grid';
+import { getUnitSize, getUnitTiles, footprintDistance, getFootprintTiles } from './footprint';
+import { Grid, positionKey, positionsInRange } from './grid';
 
 /** A weapon is usable if it doesn't need ammo, or the unit has ammo left */
 export function weaponReady(unit: Unit, weapon: Weapon | undefined): weapon is Weapon {
   return !!weapon && (!weapon.uses_ammo || unit.ammo > 0);
+}
+
+const WEAPON_SLOTS: WeaponSlot[] = ['auxiliary', 'special'];
+
+/**
+ * The weapons a unit could fire, limited to `choice`: ready (ammo), and able to
+ * fire after moving if `afterMove`.
+ */
+export function usableWeapons(unit: Unit, choice: WeaponChoice = 'auto', afterMove: boolean = unit.hasMoved): Weapon[] {
+  const definition = unitRegistry.get(unit.definitionId);
+  if (!definition) return [];
+  const slots = choice === 'auto' ? WEAPON_SLOTS : [choice];
+  return slots
+    .map(slot => definition.weapons[slot])
+    .filter((w): w is Weapon => weaponReady(unit, w) && (!afterMove || w.fire_after_move));
+}
+
+/**
+ * What Tab cycles through for a unit: 'auto', then each weapon it could fire
+ * now. Just ['auto'] when there's nothing to choose between.
+ */
+export function weaponChoices(unit: Unit): WeaponChoice[] {
+  const definition = unitRegistry.get(unit.definitionId);
+  if (!definition) return ['auto'];
+  const usable = usableWeapons(unit);
+  const slots = WEAPON_SLOTS.filter(slot => {
+    const weapon = definition.weapons[slot];
+    return !!weapon && usable.includes(weapon);
+  });
+  return slots.length > 1 ? ['auto', ...slots] : ['auto'];
+}
+
+/**
+ * Every tile some attack could hit this turn, whatever is on it: from any of
+ * `moveAnchors` (where the unit could move to) with a weapon that can fire after
+ * moving, or from where the unit stands with any weapon it could fire there.
+ */
+export function getThreatTiles(
+  unit: Unit,
+  moveAnchors: Position[],
+  gameState: GameState,
+  choice: WeaponChoice = 'auto'
+): Position[] {
+  const size = getUnitSize(unit);
+  const grid = gameState.grid;
+  const threat = new Map<string, Position>();
+
+  const addFrom = (from: Position, weapons: Weapon[]) => {
+    for (const weapon of weapons) {
+      for (const tile of getFootprintTiles(from, size)) {
+        for (const pos of positionsInRange(tile, weapon.max_range, grid)) {
+          const key = positionKey(pos);
+          if (!threat.has(key) && isInRange(from, pos, weapon, grid, size)) threat.set(key, pos);
+        }
+      }
+    }
+  };
+
+  addFrom(unit.position, usableWeapons(unit, choice));
+  const afterMove = usableWeapons(unit, choice, true);
+  if (afterMove.length > 0) {
+    for (const anchor of moveAnchors) addFrom(anchor, afterMove);
+  }
+  return [...threat.values()];
+}
+
+/**
+ * The visible enemies some attack could hit this turn, with the same moves and
+ * weapons as getThreatTiles, and only with weapons that can damage their armor.
+ */
+export function getThreatenedTargets(
+  unit: Unit,
+  moveAnchors: Position[],
+  gameState: GameState,
+  choice: WeaponChoice = 'auto'
+): Unit[] {
+  const size = getUnitSize(unit);
+  const fromHere = usableWeapons(unit, choice);
+  const afterMove = usableWeapons(unit, choice, true);
+  return [...gameState.units.values()].filter(target => {
+    if (target.owner === unit.owner || !isUnitVisible(target, gameState)) return false;
+    const targetSize = getUnitSize(target);
+    const hits = (from: Position, weapons: Weapon[]) => weapons.some(w =>
+      canTarget(unit, target, w, gameState) && isInRange(from, target.position, w, gameState.grid, size, targetSize));
+    return hits(unit.position, fromHere) || moveAnchors.some(anchor => hits(anchor, afterMove));
+  });
 }
 
 // ============================================================================
@@ -175,7 +261,8 @@ export function getBestRetaliationWeapon(
 export function getBestWeaponForTarget(
   attacker: Unit,
   target: Unit,
-  gameState: GameState
+  gameState: GameState,
+  choice: WeaponChoice = 'auto'
 ): Weapon | undefined {
   const attackerDef = unitRegistry.get(attacker.definitionId);
   if (!attackerDef) return undefined;
@@ -190,12 +277,14 @@ export function getBestWeaponForTarget(
   const auxiliaryDamage = auxiliary?.damage_vs_armor[targetArmor] ?? -1;
   const specialDamage = special?.damage_vs_armor[targetArmor] ?? -1;
 
-  // Get viable weapons (check range for BOTH)
+  // Only weapons the player allows that can fire now (ammo, and fire-after-move
+  // if the unit has moved); then check range for both
+  const usable = usableWeapons(attacker, choice);
   const aSize = getUnitSize(attacker);
   const tSize = getUnitSize(target);
-  const auxiliaryViable = weaponReady(attacker, auxiliary) && auxiliaryDamage >= 0 && 
+  const auxiliaryViable = !!auxiliary && usable.includes(auxiliary) && auxiliaryDamage >= 0 &&
       isInRange(attacker.position, target.position, auxiliary, gameState.grid, aSize, tSize);
-  const specialViable = weaponReady(attacker, special) && specialDamage >= 0 && 
+  const specialViable = !!special && usable.includes(special) && specialDamage >= 0 &&
       isInRange(attacker.position, target.position, special, gameState.grid, aSize, tSize);
 
   // Infantry types → use auxiliary (conserve special ammo, if the special uses any)
@@ -249,46 +338,22 @@ export function getValidTargets(
 }
 
 /**
- * Get all valid targets using either primary or secondary weapon.
- * Returns units that can be attacked with either weapon.
+ * Get all valid targets for any of the unit's weapons (or only the chosen one).
  * @param fireAfterMoveOnly if true, only include targets from weapons with fire_after_move: true
  */
 export function getAllValidTargetsInRange(
   attacker: Unit,
   fromPosition: Position,
   gameState: GameState,
-  fireAfterMoveOnly: boolean = false
+  fireAfterMoveOnly: boolean = false,
+  choice: WeaponChoice = 'auto'
 ): Unit[] {
-  const attackerDef = unitRegistry.get(attacker.definitionId);
-  if (!attackerDef) return [];
-
-  const auxiliary = attackerDef.weapons.auxiliary;
-  const special = attackerDef.weapons.special;
-
-  // Determine which weapons to use based on fire_after_move setting
-  const useAuxiliary = weaponReady(attacker, auxiliary) && (!fireAfterMoveOnly || auxiliary.fire_after_move === true);
-  const useSpecial = weaponReady(attacker, special) && (!fireAfterMoveOnly || special.fire_after_move === true);
-
-  // Get targets for auxiliary weapon (always checked - even without ammo)
-  const auxiliaryTargets = useAuxiliary
-    ? getValidTargets(attacker, auxiliary!, fromPosition, gameState) 
-    : [];
-
-  // Get targets for special weapon (only if has ammo)
-  const specialTargets = useSpecial 
-    ? getValidTargets(attacker, special!, fromPosition, gameState) 
-    : [];
-
-  // Combine: first add all auxiliary targets, then add special targets ONLY if not already in range
-  // This ensures auxiliary-attackable targets are never excluded
-  const allTargets: Unit[] = [...auxiliaryTargets];
-  
-  for (const unit of specialTargets) {
-    if (!allTargets.find(t => t.instanceId === unit.instanceId)) {
-      allTargets.push(unit);
+  const allTargets: Unit[] = [];
+  for (const weapon of usableWeapons(attacker, choice, fireAfterMoveOnly)) {
+    for (const unit of getValidTargets(attacker, weapon, fromPosition, gameState)) {
+      if (!allTargets.some(t => t.instanceId === unit.instanceId)) allTargets.push(unit);
     }
   }
-
   return allTargets;
 }
 

@@ -24,7 +24,7 @@ import { unitRegistry, initializeArmorClasses } from './registry';
 import { getReachableTiles, getBlockedTiles, findPath, extendPath, isLegalPath, walkPath, canEndMoveOn, WalkResult } from './movement';
 import { getUnitSize, getFootprintTiles, placeUnitOnMap, clearUnitFromMap, isUnitAdjacentToBuilding, unitDistance, buildingAtTile, titanOnBuilding } from './footprint';
 import { distance, gridOf, neighbors, positionKey } from './grid';
-import { calculateDamage, canRetaliate, getBestRetaliationWeapon, getBestWeaponForTarget, getAllValidTargetsInRange } from './combat';
+import { calculateDamage, canRetaliate, getBestRetaliationWeapon, getBestWeaponForTarget, getAllValidTargetsInRange, weaponChoices } from './combat';
 import { updateVision } from './vision';
 
 // ============================================================================
@@ -196,6 +196,7 @@ export function createInitialState(mapData: MapData): GameState {
     selectedBuildingId: null,
     movePreview: null,
     attackPreview: null,
+    weaponChoice: 'auto',
     buildPreview: null,
     winner: null,
   };
@@ -507,6 +508,7 @@ class GameEngine {
 
     this.state.selectedUnitId = unitId;
     this.state.selectedBuildingId = null;
+    this.state.weaponChoice = 'auto';
 
     eventBus.emit('UNIT_SELECTED', { unitId, unit });
 
@@ -525,8 +527,40 @@ class GameEngine {
     this.state.selectedUnitId = null;
     this.state.movePreview = null;
     this.state.attackPreview = null;
+    this.state.weaponChoice = 'auto';
 
     this.setPhase('IDLE');
+  }
+
+  /**
+   * Switch the selected unit to its next (or previous, step -1) weapon choice:
+   * auto, then each weapon it could fire now (see weaponChoices). An open
+   * attack preview is redone for the new weapon.
+   */
+  cycleWeapon(step: 1 | -1 = 1): void {
+    if (!this.state) return;
+    const phases: GamePhase[] = [
+      'UNIT_SELECTED', 'ACTION_PREVIEW_MOVE', 'UNIT_MOVED',
+      'ACTION_PREVIEW_ATTACK_FROM_CURRENT', 'ACTION_PREVIEW_ATTACK_AFTER_MOVE',
+    ];
+    if (!phases.includes(this.state.phase)) return;
+    const unit = this.state.units.get(this.state.selectedUnitId ?? '');
+    if (!unit || unit.hasActed) return;
+
+    const choices = weaponChoices(unit);
+    if (choices.length < 2) return;
+    const current = Math.max(0, choices.indexOf(this.state.weaponChoice));
+    const choice = choices[(current + step + choices.length) % choices.length];
+    this.state.weaponChoice = choice;
+
+    if (this.state.attackPreview) {
+      const afterMove = this.state.phase === 'ACTION_PREVIEW_ATTACK_AFTER_MOVE';
+      const targets = getAllValidTargetsInRange(unit, unit.position, this.state, afterMove, choice)
+        .map(u => ({ unitId: u.instanceId, position: u.position }));
+      this.state.attackPreview = { targets };
+    }
+
+    eventBus.emit('WEAPON_CHOICE_CHANGED', { unitId: unit.instanceId, choice });
   }
 
   /**
@@ -1005,13 +1039,14 @@ class GameEngine {
     const definition = unitRegistry.get(unit.definitionId);
     if (!definition) return;
 
-    // Get all valid targets in range (using either weapon)
-    const targetUnits = getAllValidTargetsInRange(unit, unit.position, this.state);
-    // Transform to event format
-    const targets = targetUnits.map(u => ({ unitId: u.instanceId, position: u.position }));
+    // Targets for the chosen weapon. With none for it but some for another
+    // weapon, the preview still opens (empty) so the player can Tab across
+    const targets = getAllValidTargetsInRange(unit, unit.position, this.state, false, this.state.weaponChoice)
+      .map(u => ({ unitId: u.instanceId, position: u.position }));
+    const anyTargets = targets.length > 0 || getAllValidTargetsInRange(unit, unit.position, this.state).length > 0;
 
     // If no targets in range, go back to IDLE (unit can still move/act elsewhere)
-    if (targets.length === 0) {
+    if (!anyTargets) {
       this.state.selectedUnitId = null;
       this.state.movePreview = null;
       this.state.attackPreview = null;
@@ -1054,12 +1089,14 @@ class GameEngine {
       return;
     }
 
-    // Get targets from new position (only weapons that allow fire_after_move)
-    const targetUnits = getAllValidTargetsInRange(unit, position, this.state, true);
-    const targets = targetUnits.map(u => ({ unitId: u.instanceId, position: u.position }));
+    // Targets from the new position for the chosen weapon (only weapons that
+    // allow fire_after_move); empty is fine if another weapon has some
+    const targets = getAllValidTargetsInRange(unit, position, this.state, true, this.state.weaponChoice)
+      .map(u => ({ unitId: u.instanceId, position: u.position }));
+    const anyTargets = targets.length > 0 || getAllValidTargetsInRange(unit, position, this.state, true).length > 0;
 
     // If no targets in range, go to post-move action phase
-    if (targets.length === 0) {
+    if (!anyTargets) {
       this.state.attackPreview = null;
       this.setPhase('UNIT_MOVED');
       return;
@@ -1115,15 +1152,13 @@ class GameEngine {
     // Get position to attack from (current position or move destination)
     const attackPosition = attacker.position;
 
+    // The chosen weapon, or the best one for this target on 'auto' (checks
+    // ammo, fire-after-move, range and armor). Nothing to fire: nothing happens
+    const weapon = getBestWeaponForTarget(attacker, defender, this.state, this.state.weaponChoice);
+    if (!weapon) return;
+
     // Transition to resolve phase
     this.setPhase('UNIT_ACTION_RESOLVE');
-
-    // Get best weapon using new selection logic (checks range + armor preference)
-    const weapon = getBestWeaponForTarget(attacker, defender, this.state);
-    if (!weapon) {
-      this.setPhase('IDLE');
-      return;
-    }
     const usedSpecial = !!(weapon && definition.weapons.special && weapon === definition.weapons.special);
 
     // Sweep weapons also hit every other enemy ground unit at range 1.
@@ -1621,7 +1656,7 @@ class GameEngine {
     const attackerDef = unitRegistry.get(attacker.definitionId);
     if (!attackerDef) return null;
 
-    const weapon = getBestWeaponForTarget(attacker, defender, this.state);
+    const weapon = getBestWeaponForTarget(attacker, defender, this.state, this.state.weaponChoice);
     if (!weapon) return null;
 
     // Calculate attacker damage (with first-strike bonus)

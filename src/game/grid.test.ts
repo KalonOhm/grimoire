@@ -2,17 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { GridType, Position } from './types';
 import {
   Grid,
+  HexVertex,
   TILE_SIZE,
   boardPixelSize,
   distance,
   fromPixel,
   gridOf,
+  hexVertexTiles,
+  hexVertexToPixel,
   inBounds,
+  nearestHexVertex,
   nearestVertex,
   neighbors,
   pathHeuristic,
   positionKey,
   positionsInRange,
+  tileCorners,
   toPixel,
 } from './grid';
 
@@ -119,6 +124,24 @@ describe.each([SQUARE, HEX])('any grid shape: $type', GRID => {
     for (const p of ALL) {
       const { x, y } = toPixel(p, GRID);
       expect(x > 0 && x < size.width && y > 0 && y < size.height, positionKey(p)).toBe(true);
+    }
+  });
+
+  it('outlines each tile around its centre, sharing corners with every neighbour', () => {
+    const corner = (p: { x: number; y: number }) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`;
+    const sides = GRID.type === 'hex' ? 6 : 4;
+    for (const p of ALL) {
+      const corners = tileCorners(p, GRID);
+      expect(corners).toHaveLength(sides);
+      const c = toPixel(p, GRID);
+      const mean = corners.reduce((s, q) => ({ x: s.x + q.x / sides, y: s.y + q.y / sides }), { x: 0, y: 0 });
+      expect(mean.x).toBeCloseTo(c.x);
+      expect(mean.y).toBeCloseTo(c.y);
+      const own = new Set(corners.map(corner));
+      for (const n of neighbors(p, GRID)) {
+        const shared = tileCorners(n, GRID).filter(q => own.has(corner(q)));
+        expect(shared, `${positionKey(p)} and ${positionKey(n)}`).toHaveLength(2); // one whole edge
+      }
     }
   });
 
@@ -284,6 +307,78 @@ describe('hex grid', () => {
         const gap = (p: Position) => Math.hypot(toPixel(p, HEX).x - x, toPixel(p, HEX).y - y);
         const nearest = Math.min(...around.map(gap));
         expect(gap(fromPixel({ x, y }, HEX)), `${x},${y}`).toBeCloseTo(nearest);
+      }
+    }
+  });
+});
+
+// ============================================================================
+// Hex vertices
+// ============================================================================
+
+describe('hex vertices', () => {
+  const corner = (p: { x: number; y: number }) => `${Math.round(p.x * 1000)},${Math.round(p.y * 1000)}`;
+  const vertexKey = (v: HexVertex) => `${positionKey(v.tile)}:${v.corner}`;
+
+  it('names every hex corner exactly once, as the top or bottom of one hex', () => {
+    const names = new Map<string, string>();
+    for (let y = -1; y <= SIZE.height; y++) {
+      for (let x = -1; x <= SIZE.width; x++) {
+        for (const c of ['top', 'bottom'] as const) {
+          const v: HexVertex = { tile: { x, y }, corner: c };
+          const at = corner(hexVertexToPixel(v, HEX));
+          expect(names.get(at), vertexKey(v)).toBeUndefined();
+          names.set(at, vertexKey(v));
+        }
+      }
+    }
+    // Every corner of an on-board hex has a name
+    for (const p of ALL) {
+      for (const q of tileCorners(p, HEX)) expect(names.has(corner(q)), positionKey(p)).toBe(true);
+    }
+  });
+
+  it('lists the three hexes that meet at a vertex, each with that vertex as a corner', () => {
+    for (const p of ALL) {
+      for (const c of ['top', 'bottom'] as const) {
+        const v: HexVertex = { tile: p, corner: c };
+        const tiles = hexVertexTiles(v);
+        expect(tiles[0]).toEqual(p);
+        expect(new Set(tiles.map(positionKey)).size).toBe(3);
+        const at = corner(hexVertexToPixel(v, HEX));
+        for (const t of tiles) {
+          expect(tileCorners(t, HEX).map(corner), `${vertexKey(v)} in ${positionKey(t)}`).toContain(at);
+        }
+        // The three are all neighbours of each other
+        expect(distance(tiles[1], tiles[2], HEX)).toBe(1);
+        expect(distance(tiles[0], tiles[1], HEX)).toBe(1);
+        expect(distance(tiles[0], tiles[2], HEX)).toBe(1);
+      }
+    }
+  });
+
+  it('snaps a pixel to the nearest vertex, on and off the board', () => {
+    const all: HexVertex[] = [];
+    for (let y = -3; y <= SIZE.height + 2; y++) {
+      for (let x = -3; x <= SIZE.width + 2; x++) {
+        all.push({ tile: { x, y }, corner: 'top' }, { tile: { x, y }, corner: 'bottom' });
+      }
+    }
+    const size = boardPixelSize(HEX);
+    for (let y = -TILE_SIZE / 2; y < size.height + TILE_SIZE / 2; y += 4.7) {
+      for (let x = -TILE_SIZE / 2; x < size.width + TILE_SIZE / 2; x += 5.3) {
+        const gap = (v: HexVertex) => Math.hypot(hexVertexToPixel(v, HEX).x - x, hexVertexToPixel(v, HEX).y - y);
+        const nearest = Math.min(...all.map(gap));
+        expect(gap(nearestHexVertex({ x, y }, HEX)), `${x},${y}`).toBeCloseTo(nearest);
+      }
+    }
+  });
+
+  it('snaps each vertex pixel to itself', () => {
+    for (const p of ALL) {
+      for (const c of ['top', 'bottom'] as const) {
+        const v: HexVertex = { tile: p, corner: c };
+        expect(nearestHexVertex(hexVertexToPixel(v, HEX), HEX)).toEqual(v);
       }
     }
   });

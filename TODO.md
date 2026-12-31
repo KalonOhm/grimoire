@@ -33,12 +33,14 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] Add pointy-top hexes to `grid.ts`, odd rows offset. `Position {x, y}` stays offset (col, row) everywhere so `map[y][x]` and the map JSON format don't change; convert to cube coords only inside `grid.ts`
 - [x] Per-map `gridType: "square" | "hex"` (square if omitted) so square maps keep working for comparison. The shape and size live in `GameState.grid`, which every shape-dependent function takes
 - [x] The game rules on hexes (moves, fog, melee, spawns, repairs) are tested in `hex.test.ts`
-- Hex maps already play, but draw as staggered squares until Phase 4, and the loader rejects Knights on them until Phase 5 (a 2x2 block has no sensible hex shape). No hex map is in the menu yet (Phase 6)
+- The loader rejects Knights on hex maps until Phase 5 (a 2x2 block has no sensible hex shape)
 
-### Phase 4 - Hex board in SVG (React)
-- [ ] Tiles as SVG `<polygon>`s; reachable / blocked / attack / spawn / titan-zone overlays as polygon fills
-- [ ] Unit tokens, path dots and menus positioned via `toPixel`; mouse picking via SVG hit-testing
-- [ ] Vertex snapping for tri-hex units: `nearestVertex` is still square-only. Each hex has two corners of its own (top and bottom), so a vertex needs a tile plus which corner, not just a tile
+### Phase 4 - Hex board in SVG (React) - done
+- [x] Tiles as SVG `<polygon>`s (`tileCorners` in grid.ts, squares too); reachable / blocked / attack / spawn / titan-zone highlights, fog and the blocked X are drawn on top of each tile; selection and spawn outlines in a layer above all tiles; buildings are SVG triangles
+- [x] Unit tokens, path dots and menus stay HTML, positioned via `toPixel`; clicks and hovers come from the SVG tile polygons (SVG hit-testing)
+- [x] Hex vertices in grid.ts: `HexVertex` = tile + `top`/`bottom` corner (names each vertex once), `nearestHexVertex`, `hexVertexToPixel`, `hexVertexTiles` (the 3 hexes around it). Tested, but not used by the board until tri-hex units exist (Phase 5); square Knights still use `nearestVertex`
+- [x] Highlights are diagonal stripes over the terrain (SVG `<pattern>`s in board space, so they run on across tiles; at 60° on hexes, square-on to two edges, 45° on squares; 3 lines 6px wide across each hex): pale for reachable, red for attack targets, yellow for spawn tiles, faint for the titan zone. A solid blue tint looked like water
+- [ ] The white path dots are a little harder to see on the pale stripes - maybe outline them or make the path a line
 
 ### Phase 5 - Size classes & footprints
 - [ ] Split today's `titanic` bundle: `footprint` (`single` / `trihex` / `flower`), `movement.type` (rename `titanic` → `titanic_walker`), `category`, and `keywords`
@@ -51,7 +53,8 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [ ] One test flower unit
 
 ### Phase 6 - Hex test map & balance
-- [ ] One small hex test map (Proving Grounds sized) for movement, ranges and Knights
+- [x] One small hex test map: Hex Proving Grounds (`hex_range.json`, 15x9) - armies left and right, mirrored across a river with a bridge, fog off
+- [ ] Add Knights to Hex Proving Grounds once tri-hex footprints exist (Phase 5)
 - [ ] Balance pass: hex areas are ~50% larger than square diamonds at the same radius - trim movement points, ranges, vision (mountain +3 bonus especially)
 - [ ] Re-author The Crucible for hexes later, once the concept feels right (auto-converted maps look sheared)
 - [ ] Explore hex tactics: zone of control, flanking/support bonuses
@@ -81,6 +84,16 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 ## Movement & Action Menu
 - [x] Grey out occupied/invalid tiles in movement preview (buildings, other units)
 - [ ] Add keyboard/controller controls in the React board. Arrow keys moving the cursor fit the cursor-trail path from Roadmap Phase 2
+
+## Weapon Choice & Threat Area
+- [x] Threat view: hold Tab with nothing selected and hover any visible unit (yours or the enemy's) to see everything it could hit on a fresh turn - dark red stripes at -30°, leaning the other way from the move stripes. Counts moving first with weapons that fire after moving, or standing still with any weapon; respects min range, ammo and Knight footprints (`getThreatTiles`)
+- [x] Threatened enemies (visible, and the weapon can damage their armor: `getThreatenedTargets`) get bright red stripes and a red hex outline - in the threat view, and while picking a move as a reminder. The move preview shows no other threat stripes, so there's no cross-hatch clutter
+- [x] Tab / Shift+Tab (tap) cycles the selected unit's weapon: Auto, then each weapon it could fire now (`weaponChoices`). Auto keeps the old best-per-target pick. A badge above the unit shows the choice and ammo left
+- [x] Tab: a quick tap switches the selected unit's weapon; holding it (200 ms+) shows the threat range instead - the selected unit's for its chosen weapon this turn (from where it stands if it has moved), or with nothing selected, the hovered unit's
+- [x] The chosen weapon drives the threat area, attack targets, damage preview (now shows the weapon's name) and the attack itself (`GameState.weaponChoice`, reset on each selection)
+- [x] Fixed: the auto pick (attack and damage preview) didn't check `fire_after_move` after the unit had moved
+- [x] Attack targets also get the red hex outline (their tokens cover most of the stripes)
+- [ ] Maybe: a combined threat view of every enemy unit at once (another key), for spotting safe tiles
 
 ## Keyboard Controls (Known Issue)
 - [ ] ~~consider controller controls, selection reticle that snaps to grid, buttons to select, buttons to cancel and to end turn~~

@@ -89,6 +89,7 @@ export function App() {
       'MOVE_PREVIEW_HIDDEN',
       'ATTACK_PREVIEW_SHOWN',
       'ATTACK_PREVIEW_HIDDEN',
+      'WEAPON_CHOICE_CHANGED',
       'UNIT_MOVED',
       'UNIT_ATTACKED',
       'UNIT_DESTROYED',

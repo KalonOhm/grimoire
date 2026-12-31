@@ -38,7 +38,7 @@ export function CombatPreviewPanel({ state, hoveredTile }: CombatPreviewPanelPro
   if (defender.owner === attacker.owner) return null;
 
   // Use the same weapon selection logic as combat
-  const weapon = getBestWeaponForTarget(attacker, defender, state);
+  const weapon = getBestWeaponForTarget(attacker, defender, state, state.weaponChoice);
   if (!weapon) return null;
   
   const validTargets = getValidTargets(attacker, weapon, attacker.position, state);
@@ -47,10 +47,6 @@ export function CombatPreviewPanel({ state, hoveredTile }: CombatPreviewPanelPro
 
   const preview = gameEngine.previewCombat(state.selectedUnitId, defenderId);
   if (!preview) return null;
-
-  // Determine weapon name for display
-  const isSpecial = weapon === attackerDef.weapons.special;
-  const isSpecialWeapon = isSpecial && attacker.ammo > 0;
 
   // Calculate position below selected unit
   const attackerCenter = toPixel(attacker.position, state.grid);
@@ -64,7 +60,11 @@ export function CombatPreviewPanel({ state, hoveredTile }: CombatPreviewPanelPro
       }}
     >
       <div className="combat-preview-row weapon-name">
-        <span className="weapon-label">{isSpecialWeapon ? 'Special' : 'Auxiliary'}</span>
+        <span className="weapon-label">
+          {weapon.name}
+          {weapon.uses_ammo ? ` · ${attacker.ammo} ammo` : ''}
+          {state.weaponChoice === 'auto' ? ' (auto)' : ''}
+        </span>
       </div>
       <div className="combat-preview-row">
         <span className="combat-preview-label">Your Damage:</span>

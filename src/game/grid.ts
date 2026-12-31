@@ -161,12 +161,92 @@ export function fromPixel(point: PixelPoint, grid: Grid): Position {
 }
 
 /**
+ * The corners of a tile's outline in pixels, clockwise from the top
+ * (top-left for squares). Neighbouring tiles share corners exactly.
+ */
+export function tileCorners(pos: Position, grid: Grid): PixelPoint[] {
+  const c = toPixel(pos, grid);
+  if (grid.type === 'hex') {
+    const halfWidth = TILE_SIZE / 2;
+    const half = HEX_HEIGHT / 2;
+    const quarter = HEX_HEIGHT / 4;
+    return [
+      { x: c.x, y: c.y - half },
+      { x: c.x + halfWidth, y: c.y - quarter },
+      { x: c.x + halfWidth, y: c.y + quarter },
+      { x: c.x, y: c.y + half },
+      { x: c.x - halfWidth, y: c.y + quarter },
+      { x: c.x - halfWidth, y: c.y - quarter },
+    ];
+  }
+  const half = TILE_SIZE / 2;
+  return [
+    { x: c.x - half, y: c.y - half },
+    { x: c.x + half, y: c.y - half },
+    { x: c.x + half, y: c.y + half },
+    { x: c.x - half, y: c.y + half },
+  ];
+}
+
+// ----------------------------------------------------------------------------
+// Hex vertices (where three hexes meet)
+// ----------------------------------------------------------------------------
+// Every hex vertex is the top corner of exactly one hex (the one below it, with
+// two hexes above) or the bottom corner of exactly one hex (the one above it,
+// with two hexes below). So a tile plus 'top' or 'bottom' names each vertex once.
+// Three-hex units (Roadmap Phase 5) will stand on and move between these.
+
+export interface HexVertex {
+  tile: Position;
+  corner: 'top' | 'bottom';
+}
+
+/** A hex vertex in pixels */
+export function hexVertexToPixel(vertex: HexVertex, grid: Grid): PixelPoint {
+  const c = toPixel(vertex.tile, grid);
+  const dy = HEX_HEIGHT / 2;
+  return { x: c.x, y: vertex.corner === 'top' ? c.y - dy : c.y + dy };
+}
+
+/** The three hexes that meet at a vertex (may be off the board): the naming tile first */
+export function hexVertexTiles(vertex: HexVertex): Position[] {
+  const { x, y } = vertex.tile;
+  const dy = vertex.corner === 'top' ? -1 : 1;
+  // Columns of the two hexes touching this one in the row above or below
+  const right = x + rowParity(y);
+  return [vertex.tile, { x: right - 1, y: y + dy }, { x: right, y: y + dy }];
+}
+
+/** The hex vertex nearest to a pixel (may be off the board) */
+export function nearestHexVertex(point: PixelPoint, grid: Grid): HexVertex {
+  // The nearest vertex is a corner of the hex under the point, and each of its
+  // corners is named by that hex or one next to it
+  const under = fromPixel(point, grid);
+  let best: HexVertex = { tile: under, corner: 'top' };
+  let bestGap = Infinity;
+  for (let y = under.y - 1; y <= under.y + 1; y++) {
+    for (let x = under.x - 1; x <= under.x + 1; x++) {
+      for (const corner of ['top', 'bottom'] as const) {
+        const vertex: HexVertex = { tile: { x, y }, corner };
+        const p = hexVertexToPixel(vertex, grid);
+        const gap = Math.hypot(p.x - point.x, p.y - point.y);
+        if (gap < bestGap) {
+          best = vertex;
+          bestGap = gap;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+/**
  * The tile corner (vertex) nearest to a pixel, named by the tile up and to the
  * left of it. That tile is also the anchor of the 2x2 footprint centred on the
  * vertex. May be off the board.
  *
- * Square grids only: a hex has two corners of its own, so a tile can't name one.
- * Hex vertices arrive with the three-hex units that need them.
+ * Square grids only: on hexes a tile can't name a vertex on its own, so use
+ * nearestHexVertex, which adds which corner.
  */
 export function nearestVertex(point: PixelPoint): Position {
   return {

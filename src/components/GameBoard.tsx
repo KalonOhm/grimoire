@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
-import { GameState, Position, Unit } from '../game/types';
+import { Building, GameState, Position, Unit, WeaponChoice } from '../game/types';
 import { unitRegistry } from '../game/registry';
 import { gameEngine } from '../game/engine';
 import { eventBus } from '../game/events';
-import { getAllValidTargetsInRange } from '../game/combat';
+import { getAllValidTargetsInRange, getThreatTiles, getThreatenedTargets, weaponChoices } from '../game/combat';
 import { isUnitVisible } from '../game/vision';
-import { getUnitSize, getFootprintTiles, footprintCenter, unitCovers, isUnitAdjacentToBuilding } from '../game/footprint';
-import { TILE_SIZE, boardPixelSize, nearestVertex, positionKey, toPixel } from '../game/grid';
+import { getReachableTiles } from '../game/movement';
+import { getUnitSize, getFootprintTiles, getUnitTiles, footprintCenter, unitCovers, isUnitAdjacentToBuilding } from '../game/footprint';
+import { PixelPoint, TILE_SIZE, boardPixelSize, nearestVertex, positionKey, tileCorners, toPixel } from '../game/grid';
 import './GameBoard.css';
 
 const PANEL_WIDTH = 120;
@@ -57,74 +58,131 @@ interface GameBoardProps {
   onTileLeave?: () => void;
 }
 
-interface BuildingTriangleProps {
-  position: Position;
-  terrainId: string;
-  buildings: Map<string, { id: string; owner: number | null; position: Position; busy?: boolean; disrupted?: boolean }>;
-  gameState?: { units: Map<string, { instanceId: string; capturingBuildingId: string | null }> };
-  isFogged?: boolean;
+/**
+ * Distance between highlight stripes, in pixels. Stripes run square-on to a pair
+ * of hex sides, which are TILE_SIZE apart, so this puts 3 lines across each hex.
+ */
+const STRIPE_SPACING = TILE_SIZE / 3;
+
+/**
+ * How far highlight stripes lean from vertical, in degrees. Pointy-top hex edges
+ * run at 90° and ±30°, so at 30° the stripes run at 60° and cross the top-right
+ * and bottom-left edges square-on. Squares get a true diagonal.
+ */
+const STRIPE_ANGLE = { hex: 30, square: 45 } as const;
+
+/** Striped highlight fills (used from GameBoard.css as url(#id)) */
+const HIGHLIGHT_STRIPES = [
+  { id: 'stripes-reachable', color: 'rgba(220, 235, 255, 0.35)', width: 6, lean: 1 },
+  { id: 'stripes-titan-zone', color: 'rgba(220, 235, 255, 0.2)', width: 4, lean: 1 },
+  { id: 'stripes-attack', color: 'rgba(255, 90, 90, 0.5)', width: 6, lean: 1 },
+  { id: 'stripes-spawn', color: 'rgba(255, 215, 100, 0.5)', width: 6, lean: 1 },
+  // Threat leans the other way (square-on to the other pair of slanted hex edges)
+  { id: 'stripes-threat', color: 'rgba(150, 20, 20, 0.5)', width: 6, lean: -1 },
+  { id: 'stripes-threat-target', color: 'rgba(255, 60, 60, 0.8)', width: 6, lean: -1 },
+];
+
+/** "x1,y1 x2,y2 ..." for an SVG polygon */
+const svgPoints = (corners: PixelPoint[]) => corners.map(p => `${p.x},${p.y}`).join(' ');
+
+/** A tile outline moved `px` pixels inwards (tiles are TILE_SIZE across between opposite sides) */
+function insetCorners(corners: PixelPoint[], center: PixelPoint, px: number): PixelPoint[] {
+  const k = 1 - px / (TILE_SIZE / 2);
+  return corners.map(p => ({ x: center.x + (p.x - center.x) * k, y: center.y + (p.y - center.y) * k }));
 }
 
-function BuildingTriangle({ position, terrainId, buildings, gameState, isFogged }: BuildingTriangleProps) {
-  let buildingOwner: number | null = null;
-  for (const building of buildings.values()) {
-    if (building.position.x === position.x && building.position.y === position.y) {
-      buildingOwner = building.owner;
-      break;
-    }
-  }
+/** The X on a tile the mover could reach but can't stop on (orange for an enemy unit) */
+function BlockedMark({ center, enemy }: { center: PixelPoint; enemy: boolean }) {
+  const r = TILE_SIZE * 0.3;
+  const cls = `tile-blocked-x ${enemy ? 'tile-blocked-x-enemy' : ''}`;
+  return (
+    <g className={cls}>
+      <line x1={center.x - r} y1={center.y - r} x2={center.x + r} y2={center.y + r} />
+      <line x1={center.x - r} y1={center.y + r} x2={center.x + r} y2={center.y - r} />
+    </g>
+  );
+}
 
-  let colors = buildingOwner !== null
-    ? PLAYER_COLORS[buildingOwner as 1 | 2]
-    : PLAYER_COLORS.neutral;
+/** Triangle sizes per building type: half-width and how far below the tile centre it sits */
+const BUILDING_SHAPES: Record<string, { size: number; drop: number }> = {
+  hq: { size: 24, drop: 2 },
+  factory: { size: 18, drop: 6 },
+  city: { size: 16, drop: 8 },
+};
 
-  // Unknown state for fogged buildings (except HQ)
-  if (isFogged && terrainId !== 'hq') {
-    colors = PLAYER_COLORS.unknown;
-  }
+interface BuildingMarkerProps {
+  building: Building;
+  center: PixelPoint;
+  beingCaptured: boolean;
+  isFogged: boolean;
+}
 
-  let size = 20;
-  let marginTop = 4;
-  
-  if (terrainId === 'hq') {
-    size = 24;
-    marginTop = 2;
-  } else if (terrainId === 'factory') {
-    size = 18;
-    marginTop = 6;
-  } else if (terrainId === 'city') {
-    size = 16;
-    marginTop = 8;
-  }
+function BuildingMarker({ building, center, beingCaptured, isFogged }: BuildingMarkerProps) {
+  const type = building.buildingType;
+  let colors = building.owner !== null ? PLAYER_COLORS[building.owner as 1 | 2] : PLAYER_COLORS.neutral;
+  // Ownership of fogged buildings is unknown, except HQs
+  if (isFogged && type !== 'hq') colors = PLAYER_COLORS.unknown;
+
+  const { size, drop } = BUILDING_SHAPES[type] ?? { size: 20, drop: 4 };
+  const height = size * 1.2;
+  const cx = center.x;
+  const cy = center.y + drop;
+  const points = svgPoints([
+    { x: cx, y: cy - height / 2 },
+    { x: cx + size, y: cy + height / 2 },
+    { x: cx - size, y: cy + height / 2 },
+  ]);
+  const outOfAction = (building.busy || building.disrupted) && !isFogged;
 
   return (
-    <div
-      className={`building ${gameState?.units && Array.from(gameState.units.values()).some(u => u.capturingBuildingId === Array.from(buildings.values()).find(b => b.position.x === position.x && b.position.y === position.y)?.id) ? 'building-being-captured' : ''} ${isFogged ? 'fogged' : ''}`}
-      style={{
-        position: 'absolute',
-        left: TILE_SIZE / 2,
-        top: TILE_SIZE / 2,
-        width: 0,
-        height: 0,
-        borderLeft: `${size}px solid transparent`,
-        borderRight: `${size}px solid transparent`,
-        borderBottom: `${size * 1.2}px solid ${colors.bg}`,
-        transform: 'translate(-50%, -50%)',
-        pointerEvents: 'none',
-        zIndex: 1,
-        marginTop: `${marginTop}px`,
-        filter: isFogged && terrainId === 'hq' ? 'brightness(0.5)' : 'none',
-      }}
+    <g
+      className={`building ${beingCaptured ? 'building-being-captured' : ''} ${isFogged ? 'fogged' : ''}`}
+      style={{ filter: isFogged && type === 'hq' ? 'brightness(0.5)' : undefined }}
     >
-      {gameState?.units && Array.from(gameState.units.values()).some(u => u.capturingBuildingId === Array.from(buildings.values()).find(b => b.position.x === position.x && b.position.y === position.y)?.id) && (
-        <span className="building-capture-indicator">⚑</span>
+      <polygon points={points} fill={colors.bg} />
+      {beingCaptured && (
+        <text className="building-capture-indicator" x={cx} y={cy - height / 2 - 4}>⚑</text>
       )}
-      {(() => {
-        const b = Array.from(buildings.values()).find(b => b.position.x === position.x && b.position.y === position.y);
-        return b && (b.busy || b.disrupted) && !isFogged
-          ? <span className="building-busy-indicator" title="Out of action: no income or production this turn">⚒</span>
-          : null;
-      })()}
+      {outOfAction && (
+        <text className="building-busy-indicator" x={cx} y={cy - height / 2 - 4}>
+          <title>Out of action: no income or production this turn</title>⚒
+        </text>
+      )}
+    </g>
+  );
+}
+
+/** How long Tab must be held before it shows a threat range instead of counting as a tap */
+const TAB_HOLD_MS = 200;
+
+/** Phases where Tab can change the selected unit's weapon (see GameEngine.cycleWeapon) */
+const WEAPON_CHOICE_PHASES = new Set([
+  'UNIT_SELECTED', 'ACTION_PREVIEW_MOVE', 'UNIT_MOVED',
+  'ACTION_PREVIEW_ATTACK_FROM_CURRENT', 'ACTION_PREVIEW_ATTACK_AFTER_MOVE',
+]);
+
+/** Display name for a weapon choice, with the ammo left for weapons that use it */
+function weaponChoiceLabel(unit: Unit, choice: WeaponChoice): string {
+  if (choice === 'auto') return 'Auto weapon';
+  const weapon = unitRegistry.get(unit.definitionId)?.weapons[choice];
+  if (!weapon) return choice;
+  return weapon.uses_ammo ? `${weapon.name} · ${unit.ammo} ammo` : weapon.name;
+}
+
+/** Shows the selected unit's weapon choice above it, when it has one to make */
+function WeaponBadge({ unit, state }: { unit: Unit; state: GameState }) {
+  if (!WEAPON_CHOICE_PHASES.has(state.phase) || unit.hasActed) return null;
+  if (weaponChoices(unit).length < 2) return null;
+  const size = getUnitSize(unit);
+  const center = footprintCenter(unit.position, size, state.grid);
+  const tokenHalf = size > 1 ? (size * TILE_SIZE - 16) / 2 : 24;
+  return (
+    <div
+      className={`weapon-badge ${state.weaponChoice === 'auto' ? '' : 'weapon-badge-manual'}`}
+      style={{ left: center.x, top: center.y - tokenHalf - 4 }}
+    >
+      {weaponChoiceLabel(unit, state.weaponChoice)}
+      <span className="weapon-badge-key">Tab</span>
     </div>
   );
 }
@@ -146,6 +204,51 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
   // Briefly show where a hidden enemy ambushed a moving unit
   const [ambushAt, setAmbushAt] = useState<Position | null>(null);
   useEffect(() => eventBus.on('AMBUSHED', ({ position }) => setAmbushAt(position)), []);
+  // Tab is the combat info key. Holding it shows a threat range: the selected
+  // unit's for its chosen weapon, or with nothing selected, the one under the
+  // cursor. A quick tap with a unit selected switches weapon instead
+  // (Shift+Tab: backwards).
+  const [threatKeyHeld, setThreatKeyHeld] = useState(false);
+  const [hoveredTile, setHoveredTile] = useState<Position | null>(null);
+  useEffect(() => {
+    let holdTimer: ReturnType<typeof setTimeout> | null = null;
+    const stopTimer = () => {
+      if (holdTimer) clearTimeout(holdTimer);
+      holdTimer = null;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      e.preventDefault(); // don't move keyboard focus
+      if (e.repeat || holdTimer) return;
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        setThreatKeyHeld(true);
+      }, TAB_HOLD_MS);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      if (holdTimer) {
+        // Released before it counted as a hold: a tap
+        stopTimer();
+        if (gameEngine.getState()?.selectedUnitId) gameEngine.cycleWeapon(e.shiftKey ? -1 : 1);
+      }
+      setThreatKeyHeld(false);
+    };
+    const onBlur = () => { // keyup is lost if the window loses focus
+      stopTimer();
+      setThreatKeyHeld(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      stopTimer();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+
   useEffect(() => {
     if (!ambushAt) return;
     const timer = setTimeout(() => setAmbushAt(null), 2500);
@@ -241,6 +344,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
   }, [onStateChange]);
 
   const handleTileEnter = useCallback((x: number, y: number) => {
+    setHoveredTile({ x, y });
     onTileHover?.({ x, y });
     const s = gameEngine.getState();
     if (s?.phase === 'ACTION_PREVIEW_MOVE' && !selectedTitanic(s)) {
@@ -249,6 +353,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
   }, [onTileHover]);
 
   const handleTileLeave = useCallback(() => {
+    setHoveredTile(null);
     onTileLeave?.();
   }, [onTileLeave]);
 
@@ -272,8 +377,46 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
   }, []);
 
   const boardSize = boardPixelSize(state.grid);
+  const stripeAngle = STRIPE_ANGLE[state.grid.type];
 
   const movingTitanic = state.phase === 'ACTION_PREVIEW_MOVE' ? selectedTitanic(state) : null;
+  const selectedUnit = state.selectedUnitId ? state.units.get(state.selectedUnitId) ?? null : null;
+
+  // Threat view (Tab held): the tiles some attack could hit, moving first if
+  // the weapon allows, and the enemies on them it could hurt.
+  // - A selected unit: this turn, with its chosen weapon
+  // - Nothing selected: the unit under the cursor (enemies too) on a fresh turn,
+  //   with all its weapons
+  // While picking a move without Tab, only the enemies in reach are shown.
+  const threatZone = new Set<string>();
+  const threatTargets = new Set<string>();
+  let threatUnit: Unit | null = null;
+  let threatAnchors: Position[] = [];
+  let threatChoice: WeaponChoice = 'auto';
+  if (threatKeyHeld && selectedUnit && WEAPON_CHOICE_PHASES.has(state.phase) && !selectedUnit.hasActed) {
+    threatUnit = selectedUnit;
+    threatChoice = state.weaponChoice;
+    if (!selectedUnit.hasMoved) {
+      threatAnchors = state.movePreview?.reachableTiles ?? getReachableTiles(selectedUnit, state);
+    }
+  } else if (threatKeyHeld && state.phase === 'IDLE' && hoveredTile) {
+    const unit = gameEngine.getUnitAt(hoveredTile);
+    if (unit && isUnitVisible(unit, state)) {
+      threatUnit = { ...unit, hasMoved: false, hasActed: false };
+      threatAnchors = getReachableTiles(threatUnit, state);
+    }
+  }
+  if (threatUnit) {
+    for (const t of getThreatTiles(threatUnit, threatAnchors, state, threatChoice)) threatZone.add(positionKey(t));
+    for (const enemy of getThreatenedTargets(threatUnit, threatAnchors, state, threatChoice)) {
+      for (const t of getUnitTiles(enemy)) threatTargets.add(positionKey(t));
+    }
+  } else if (state.phase === 'ACTION_PREVIEW_MOVE' && state.movePreview && selectedUnit) {
+    const anchors = state.movePreview.reachableTiles;
+    for (const enemy of getThreatenedTargets(selectedUnit, anchors, state, state.weaponChoice)) {
+      for (const t of getUnitTiles(enemy)) threatTargets.add(positionKey(t));
+    }
+  }
   const movingSize = movingTitanic ? getUnitSize(movingTitanic) : 1;
 
   const isReachableTile = (x: number, y: number) => {
@@ -327,6 +470,12 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
     return unit ? unitCovers(unit, x, y) : false;
   };
 
+  // Buildings some unit is part-way through capturing
+  const capturedBuildingIds = new Set<string>();
+  for (const u of state.units.values()) {
+    if (u.capturingBuildingId) capturedBuildingIds.add(u.capturingBuildingId);
+  }
+
   const isSelectedBuilding = (x: number, y: number) => {
     const building = state.buildings.get(state.selectedBuildingId || '');
     return building?.position.x === x && building?.position.y === y;
@@ -342,65 +491,100 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
         }}
         onMouseMove={handleBoardMouseMove}
       >
-        {state.map.map((row, y) =>
-          row.map((tile, x) => {
-            let terrainColor = TERRAIN_COLORS[tile.terrainId] || '#333333';
-            
-            // Check if there's a building at this position
-            const buildingAtPos = getBuildingAtPosition(state.buildings, x, y);
-            if (buildingAtPos && buildingAtPos.owner !== null) {
-              const ownerColors = PLAYER_COLORS[buildingAtPos.owner as 1 | 2];
-              terrainColor = ownerColors.terrain;
-            }
-            
-            const isReachable = isReachableTile(x, y);
-            const isTarget = isAttackTarget(x, y);
-            const isUnitSelected = isSelectedUnit(x, y);
-            const isBuildingSelected = isSelectedBuilding(x, y);
-            const isBlocked = isBlockedTile(x, y);
-const isBlockedEnemy = isBlockedByEnemy(x, y);
-            const isFogged = state.fogOfWar && !state.visibleTiles.has(positionKey(tile));
-
-            const center = toPixel(tile, state.grid);
-
-            let tileClass = 'tile';
-            if (isReachable) tileClass += ' tile-reachable';
-            if (titanZone.has(positionKey(tile))) tileClass += ' tile-titan-zone';
-            if (isSpawnTile(x, y)) tileClass += ' tile-spawn';
-            if (isTarget) tileClass += ' tile-attack-target';
-            if (isUnitSelected) tileClass += ' tile-unit-selected';
-            if (isBuildingSelected) tileClass += ' tile-building-selected';
-            if (isBlocked) tileClass += isBlockedEnemy ? ' tile-blocked-enemy' : ' tile-blocked';
-
-            return (
-              <div
-                key={`${x}-${y}`}
-                className={tileClass}
-                style={{
-                  left: center.x - TILE_SIZE / 2,
-                  top: center.y - TILE_SIZE / 2,
-                  width: TILE_SIZE,
-                  height: TILE_SIZE,
-                  backgroundColor: terrainColor,
-                }}
-                onClick={() => handleTileClick(x, y)}
-                onMouseEnter={() => handleTileEnter(x, y)}
-                onMouseLeave={handleTileLeave}
+        <svg className="board-svg" width={boardSize.width} height={boardSize.height}>
+          <defs>
+            {/* Diagonal stripes for highlights, so the terrain stays visible underneath.
+                Laid out in board space, so stripes run on unbroken across tiles */}
+            {HIGHLIGHT_STRIPES.map(({ id, color, width, lean }) => (
+              <pattern
+                key={id}
+                id={id}
+                patternUnits="userSpaceOnUse"
+                width={STRIPE_SPACING}
+                height={STRIPE_SPACING}
+                patternTransform={`rotate(${lean * stripeAngle})`}
               >
-                {isFogged && <div className="fog-overlay" />}
-                {getBuildingAtPosition(state.buildings, x, y) && (
-                  <BuildingTriangle 
-                    position={{ x, y }} 
-                    terrainId={getBuildingAtPosition(state.buildings, x, y)?.buildingType || 'factory'}
-                    buildings={state.buildings}
-                    gameState={state}
-                    isFogged={isFogged}
-                  />
-                )}
-              </div>
-            );
-          })
-        )}
+                <rect width={width} height={STRIPE_SPACING} fill={color} />
+              </pattern>
+            ))}
+          </defs>
+          {state.map.map((row, y) =>
+            row.map((tile, x) => {
+              let terrainColor = TERRAIN_COLORS[tile.terrainId] || '#333333';
+
+              // Owned buildings tint their tile in the owner's colour
+              const buildingAtPos = getBuildingAtPosition(state.buildings, x, y);
+              if (buildingAtPos && buildingAtPos.owner !== null) {
+                terrainColor = PLAYER_COLORS[buildingAtPos.owner as 1 | 2].terrain;
+              }
+
+              const isBlocked = isBlockedTile(x, y);
+              const isFogged = state.fogOfWar && !state.visibleTiles.has(positionKey(tile));
+              const corners = tileCorners(tile, state.grid);
+              const points = svgPoints(corners);
+
+              // Highlights, bottom to top
+              const overlays: string[] = [];
+              const key = positionKey(tile);
+              if (threatTargets.has(key)) overlays.push('tile-threat-target');
+              else if (threatZone.has(key) && !(threatUnit && unitCovers(threatUnit, x, y))) {
+                overlays.push('tile-threat');
+              }
+              if (isReachableTile(x, y)) overlays.push('tile-reachable');
+              if (titanZone.has(positionKey(tile))) overlays.push('tile-titan-zone');
+              if (isBlocked) overlays.push('tile-blocked');
+              if (isAttackTarget(x, y)) overlays.push('tile-attack-target');
+              if (isSpawnTile(x, y)) overlays.push('tile-spawn');
+
+              return (
+                <g
+                  key={`${x}-${y}`}
+                  className="tile"
+                  onClick={() => handleTileClick(x, y)}
+                  onMouseEnter={() => handleTileEnter(x, y)}
+                  onMouseLeave={handleTileLeave}
+                >
+                  <polygon className="tile-terrain" points={points} fill={terrainColor} />
+                  {overlays.map(o => <polygon key={o} className={`tile-overlay ${o}`} points={points} />)}
+                  {isBlocked && (
+                    <BlockedMark center={toPixel(tile, state.grid)} enemy={isBlockedByEnemy(x, y)} />
+                  )}
+                  {isFogged && <polygon className="tile-fog" points={points} />}
+                  <polygon className="tile-hover" points={points} />
+                </g>
+              );
+            })
+          )}
+
+          {/* Outlines go above every tile so neighbours can't cover them */}
+          {state.map.flatMap((row, y) =>
+            row.map((tile, x) => {
+              let outline: string | null = null;
+              if (isSelectedUnit(x, y) || isSelectedBuilding(x, y)) outline = 'tile-outline-selected';
+              else if (isSpawnTile(x, y)) outline = 'tile-outline-spawn';
+              // Enemies that could be hit: their tokens cover most of the stripes
+              else if (isAttackTarget(x, y) || threatTargets.has(positionKey(tile))) outline = 'tile-outline-target';
+              if (!outline) return null;
+              return (
+                <polygon
+                  key={`outline-${x}-${y}`}
+                  className={`tile-outline ${outline}`}
+                  points={svgPoints(insetCorners(tileCorners(tile, state.grid), toPixel(tile, state.grid), 1.5))}
+                />
+              );
+            })
+          )}
+
+          {Array.from(state.buildings.values()).map(building => (
+            <BuildingMarker
+              key={building.id}
+              building={building}
+              center={toPixel(building.position, state.grid)}
+              beingCaptured={capturedBuildingIds.has(building.id)}
+              isFogged={state.fogOfWar && !state.visibleTiles.has(positionKey(building.position))}
+            />
+          ))}
+        </svg>
 
         {Array.from(state.units.values()).map(unit => {
           if (!isUnitVisible(unit, state)) return null;
@@ -496,6 +680,8 @@ const isBlockedEnemy = isBlockedByEnemy(x, y);
             Ambushed!
           </div>
         )}
+
+        {selectedUnit && <WeaponBadge unit={selectedUnit} state={state} />}
 
         {renderActionPanel()}
       </div>
