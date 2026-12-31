@@ -75,6 +75,11 @@ function validateMap(mapData: MapData, source: string): string[] {
     return errors;
   }
 
+  const gridType = mapData.gridType ?? 'square';
+  if (gridType !== 'square' && gridType !== 'hex') {
+    errors.push(`${label}: unknown gridType "${gridType}"`);
+  }
+
   for (let y = 0; y < mapData.height; y++) {
     for (let x = 0; x < mapData.width; x++) {
       const terrainId = mapData.terrain[y]?.[x];
@@ -107,6 +112,10 @@ function validateMap(mapData: MapData, source: string): string[] {
     }
     // Titanic units cover a 2x2 block with position as its top-left tile
     const size = definition?.footprint ?? 1;
+    // A 2x2 block has no sensible shape on hexes (Roadmap Phase 5 adds one)
+    if (size > 1 && gridType === 'hex') {
+      errors.push(`${label}: ${unitPlacement.definitionId} can't be used on a hex map yet`);
+    }
     for (const tile of getFootprintTiles(unitPlacement.position, size)) {
       const key = positionKey(tile);
       if (!inBounds(tile, mapData)) {

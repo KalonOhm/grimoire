@@ -4,6 +4,8 @@
 // This file defines all the fundamental types used throughout the game.
 // These types are framework-agnostic and can be used by any rendering layer.
 
+import type { Grid } from './grid';
+
 // Type aliases for semantic clarity
 export type PlayerId = 1 | 2;          // Only 2 players in MVP
 export type UnitId = string;           // Unique instance ID assigned at creation
@@ -247,6 +249,9 @@ export interface Tile {
   content: TileContent;     // Current occupant
 }
 
+// Board shape. Hexes are pointy-top with odd rows shifted half a tile right.
+export type GridType = 'square' | 'hex';
+
 // Complete map data loaded from JSON
 export interface MapData {
   id: string;
@@ -254,6 +259,7 @@ export interface MapData {
   description?: string; // Optional blurb shown on the map selection screen
   width: number;
   height: number;
+  gridType?: GridType; // Board shape, square if omitted
   fogOfWar?: boolean; // Optional flag to enable Fog of War for this map
   
   // 2D array of terrain IDs
@@ -338,6 +344,7 @@ export interface GameState {
   units: Map<string, Unit>;      // All units by instance ID
   buildings: Map<string, Building>; // All buildings by ID
   map: Tile[][];                 // 2D tile array
+  grid: Grid;                    // Shape and dimensions of the map
   
   // Selection state
   selectedUnitId: string | null;

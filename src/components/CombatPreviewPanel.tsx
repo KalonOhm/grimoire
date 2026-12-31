@@ -38,7 +38,7 @@ export function CombatPreviewPanel({ state, hoveredTile }: CombatPreviewPanelPro
   if (defender.owner === attacker.owner) return null;
 
   // Use the same weapon selection logic as combat
-  const weapon = getBestWeaponForTarget(attacker, defender);
+  const weapon = getBestWeaponForTarget(attacker, defender, state);
   if (!weapon) return null;
   
   const validTargets = getValidTargets(attacker, weapon, attacker.position, state);
@@ -53,7 +53,7 @@ export function CombatPreviewPanel({ state, hoveredTile }: CombatPreviewPanelPro
   const isSpecialWeapon = isSpecial && attacker.ammo > 0;
 
   // Calculate position below selected unit
-  const attackerCenter = toPixel(attacker.position);
+  const attackerCenter = toPixel(attacker.position, state.grid);
 
   return (
     <div 

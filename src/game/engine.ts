@@ -23,7 +23,7 @@ import { eventBus } from './events';
 import { unitRegistry, initializeArmorClasses } from './registry';
 import { getReachableTiles, getBlockedTiles, findPath, extendPath, isLegalPath, walkPath, canEndMoveOn, WalkResult } from './movement';
 import { getUnitSize, getFootprintTiles, placeUnitOnMap, clearUnitFromMap, isUnitAdjacentToBuilding, unitDistance, buildingAtTile, titanOnBuilding } from './footprint';
-import { distance, gridSizeOf, neighbors, positionKey } from './grid';
+import { distance, gridOf, neighbors, positionKey } from './grid';
 import { calculateDamage, canRetaliate, getBestRetaliationWeapon, getBestWeaponForTarget, getAllValidTargetsInRange } from './combat';
 import { updateVision } from './vision';
 
@@ -83,6 +83,8 @@ const BUILDING_INCOME: Record<BuildingType, number> = {
  * Called once at game start to instantiate all entities.
  */
 export function createInitialState(mapData: MapData): GameState {
+  const grid = gridOf(mapData);
+
   // Build the tile grid from terrain data
   const map: Tile[][] = [];
 
@@ -114,7 +116,7 @@ export function createInitialState(mapData: MapData): GameState {
       let closestPlayer2Dist = Infinity;
       
       for (const unitData of mapData.units) {
-        const dist = distance(unitData.position, buildingData.position);
+        const dist = distance(unitData.position, buildingData.position, grid);
         if (unitData.owner === 1 && dist < closestPlayer1Dist) {
           closestPlayer1Dist = dist;
         }
@@ -189,6 +191,7 @@ export function createInitialState(mapData: MapData): GameState {
     units,
     buildings,
     map,
+    grid,
     selectedUnitId: null,
     selectedBuildingId: null,
     movePreview: null,
@@ -333,7 +336,7 @@ class GameEngine {
       factory: 5,
       city: 2,
     };
-    const grid = gridSizeOf(this.state.map);
+    const { grid } = this.state;
 
     // Each unit is serviced at most once per turn (like the tabletop's "one healing
     // effect per turn"), by the best adjacent friendly building, even if it
@@ -584,7 +587,7 @@ class GameEngine {
     const definition = unitRegistry.get(definitionId);
     if (!building || !definition) return [];
 
-    return neighbors(building.position, gridSizeOf(this.state.map)).filter(pos => {
+    return neighbors(building.position, this.state.grid).filter(pos => {
       const tile = this.state!.map[pos.y][pos.x];
       if (tile.content.type !== 'empty') return false;
       return canEndMoveOn(tile.terrainId, definition.movement.type);
@@ -1116,7 +1119,7 @@ class GameEngine {
     this.setPhase('UNIT_ACTION_RESOLVE');
 
     // Get best weapon using new selection logic (checks range + armor preference)
-    const weapon = getBestWeaponForTarget(attacker, defender);
+    const weapon = getBestWeaponForTarget(attacker, defender, this.state);
     if (!weapon) {
       this.setPhase('IDLE');
       return;
@@ -1132,7 +1135,7 @@ class GameEngine {
         if (other.instanceId === defender.instanceId || other.owner === attacker.owner) continue;
         const otherDef = unitRegistry.get(other.definitionId);
         if (!otherDef || otherDef.category === 'aircraft') continue;
-        if (unitDistance(attacker, other) !== 1) continue;
+        if (unitDistance(attacker, other, this.state.grid) !== 1) continue;
         const damage = calculateDamage(attackerBeforeSwing, other, weapon, attackPosition, this.state);
         if (damage <= 0) continue;
         sweepHits.push({ unitId: other.instanceId, damage, destroyed: false });
@@ -1213,7 +1216,7 @@ class GameEngine {
 
     if (building.owner === unit.owner) return;
 
-    const isAdjacent = isUnitAdjacentToBuilding(unit, building);
+    const isAdjacent = isUnitAdjacentToBuilding(unit, building, this.state.grid);
     if (!isAdjacent) return;
 
     // An enemy Knight standing on it is contesting: no capture
@@ -1254,7 +1257,7 @@ class GameEngine {
     const building = this.state.buildings.get(buildingId);
     if (!building) return;
 
-    const isAdjacent = isUnitAdjacentToBuilding(unit, building);
+    const isAdjacent = isUnitAdjacentToBuilding(unit, building, this.state.grid);
     if (!isAdjacent) return;
 
     // Find all ENEMY units currently capturing this building
@@ -1323,7 +1326,7 @@ class GameEngine {
     for (const building of this.state.buildings.values()) {
       if (building.owner === unit.owner) continue;
 
-      const isAdjacent = isUnitAdjacentToBuilding(unit, building);
+      const isAdjacent = isUnitAdjacentToBuilding(unit, building, this.state.grid);
       if (!isAdjacent) continue;
 
       // An enemy Knight standing on it blocks the capture outright
@@ -1358,7 +1361,7 @@ class GameEngine {
     if (unit.hasActed) return false;
 
     for (const building of this.state.buildings.values()) {
-      const isAdjacent = isUnitAdjacentToBuilding(unit, building);
+      const isAdjacent = isUnitAdjacentToBuilding(unit, building, this.state.grid);
       if (!isAdjacent) continue;
 
       // Check if enemy is capturing this building
@@ -1618,7 +1621,7 @@ class GameEngine {
     const attackerDef = unitRegistry.get(attacker.definitionId);
     if (!attackerDef) return null;
 
-    const weapon = getBestWeaponForTarget(attacker, defender);
+    const weapon = getBestWeaponForTarget(attacker, defender, this.state);
     if (!weapon) return null;
 
     // Calculate attacker damage (with first-strike bonus)

@@ -190,14 +190,14 @@ interface UnitDefinition {
 
 ## Planned Direction
 
-Agreed in planning. Done so far: the `grid.ts` extraction and its unit tests (Roadmap Phases 0-1) and the movement rework (Phase 2), all still on squares. The step-by-step checklist is in TODO.md → "Roadmap". Guiding rule: make it work first, make it better later. Prove the hex concept with simple visuals before investing in animation, zoom or a new renderer.
+Agreed in planning. Done so far: the `grid.ts` extraction and its unit tests (Roadmap Phases 0-1), the movement rework (Phase 2) and the hex math (Phase 3). The step-by-step checklist is in TODO.md → "Roadmap". Guiding rule: make it work first, make it better later. Prove the hex concept with simple visuals before investing in animation, zoom or a new renderer.
 
 ### Hex Grid
 
 - **Pointy-top hexes, odd rows offset.** Each terrain row in the map JSON stays a visual row, so maps remain readable in a text editor.
 - **`Position {x, y}` stays offset coordinates (column, row)** in map data and game state, so `map[y][x]`, `positionKey` and the map JSON format are unchanged. Cube/axial coordinates are used only inside `src/game/grid.ts` for distance, ranges and lines.
-- **All grid-shape knowledge lives in `grid.ts`**: neighbours, distance, positions in range, pixel conversion, vertex snapping. Nothing else hard-codes `x ± 1` or Manhattan distance. It was extracted while still on squares (no behaviour change); next, the internals switch to hexes.
-- **Per-map `gridType`** (`square` | `hex`) during the transition, so the existing square maps stay playable for comparison.
+- **All grid-shape knowledge lives in `grid.ts`**: neighbours, distance, positions in range, pixel conversion, vertex snapping. Nothing else hard-codes `x ± 1` or Manhattan distance. It handles both shapes: each function takes the `Grid` (type, width, height) it works on, kept in `GameState.grid`.
+- **Per-map `gridType`** (`square` | `hex`, square if omitted) during the transition, so the existing square maps stay playable for comparison. Knights can't be placed on hex maps until tri-hex footprints exist.
 - **Balance impact:** at the same radius a hex area is ~50% larger than a square diamond (3N²+3N+1 vs 2N²+2N+1), diagonals stop being expensive, and units have 6 neighbours. Expect to trim movement points, ranges and vision. Surrounds, sweep and adjacency effects get stronger.
 - **Tactical hooks hexes make practical:** zone of control and flanking/support bonuses.
 - Existing maps are re-authored rather than auto-converted (offset rows shear them).

@@ -28,15 +28,17 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] An ambush ends the unit's turn right away and shows an "Ambushed!" notice (it used to stay selected with nothing to do until Cancel)
 - [x] A jump, flying or Knight unit whose landing spot turns out to hold a hidden enemy stops short on the last free spot. That isn't an ambush: it can still act
 
-### Phase 3 - Hex math
-- [ ] In `grid.test.ts`, the "any grid shape" tests must keep passing on hexes; add hex versions of the "square grid" ones
-- [ ] Switch `grid.ts` to pointy-top hexes, odd rows offset. `Position {x, y}` stays offset (col, row) everywhere so `map[y][x]` and the map JSON format don't change; convert to cube coords only inside `grid.ts`
-- [ ] Per-map `gridType: "square" | "hex"` so square maps keep working for comparison
+### Phase 3 - Hex math - done
+- [x] In `grid.test.ts`, the "any grid shape" tests must keep passing on hexes; add hex versions of the "square grid" ones
+- [x] Add pointy-top hexes to `grid.ts`, odd rows offset. `Position {x, y}` stays offset (col, row) everywhere so `map[y][x]` and the map JSON format don't change; convert to cube coords only inside `grid.ts`
+- [x] Per-map `gridType: "square" | "hex"` (square if omitted) so square maps keep working for comparison. The shape and size live in `GameState.grid`, which every shape-dependent function takes
+- [x] The game rules on hexes (moves, fog, melee, spawns, repairs) are tested in `hex.test.ts`
+- Hex maps already play, but draw as staggered squares until Phase 4, and the loader rejects Knights on them until Phase 5 (a 2x2 block has no sensible hex shape). No hex map is in the menu yet (Phase 6)
 
 ### Phase 4 - Hex board in SVG (React)
 - [ ] Tiles as SVG `<polygon>`s; reachable / blocked / attack / spawn / titan-zone overlays as polygon fills
 - [ ] Unit tokens, path dots and menus positioned via `toPixel`; mouse picking via SVG hit-testing
-- [ ] Vertex snapping for tri-hex units
+- [ ] Vertex snapping for tri-hex units: `nearestVertex` is still square-only. Each hex has two corners of its own (top and bottom), so a vertex needs a tile plus which corner, not just a tile
 
 ### Phase 5 - Size classes & footprints
 - [ ] Split today's `titanic` bundle: `footprint` (`single` / `trihex` / `flower`), `movement.type` (rename `titanic` → `titanic_walker`), `category`, and `keywords`

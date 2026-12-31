@@ -7,7 +7,7 @@
 
 import { GameState, Position, Unit, Building } from './types';
 import { unitRegistry } from './registry';
-import { PixelPoint, distance, gridSizeOf, inBounds, toPixel } from './grid';
+import { Grid, PixelPoint, distance, inBounds, toPixel } from './grid';
 
 /** Footprint size of a unit (1 for normal units, 2 for titanic) */
 export function getUnitSize(unit: Unit): number {
@@ -37,8 +37,8 @@ export function unitCovers(unit: Unit, x: number, y: number): boolean {
 }
 
 /** Centre of a footprint in pixels (the centre vertex for a 2x2 unit) */
-export function footprintCenter(pos: Position, size: number): PixelPoint {
-  const centers = getFootprintTiles(pos, size).map(toPixel);
+export function footprintCenter(pos: Position, size: number, grid: Grid): PixelPoint {
+  const centers = getFootprintTiles(pos, size).map(t => toPixel(t, grid));
   return {
     x: centers.reduce((sum, c) => sum + c.x, 0) / centers.length,
     y: centers.reduce((sum, c) => sum + c.y, 0) / centers.length,
@@ -49,29 +49,28 @@ export function footprintCenter(pos: Position, size: number): PixelPoint {
  * Grid distance between two footprints: the distance between their nearest
  * tiles (0 if they overlap).
  */
-export function footprintDistance(aPos: Position, aSize: number, bPos: Position, bSize: number): number {
+export function footprintDistance(aPos: Position, aSize: number, bPos: Position, bSize: number, grid: Grid): number {
   const bTiles = getFootprintTiles(bPos, bSize);
   let nearest = Infinity;
   for (const a of getFootprintTiles(aPos, aSize)) {
-    for (const b of bTiles) nearest = Math.min(nearest, distance(a, b));
+    for (const b of bTiles) nearest = Math.min(nearest, distance(a, b, grid));
   }
   return nearest;
 }
 
-/** Distance between two units, optionally with the first unit at another position */
-export function unitDistance(a: Unit, b: Unit, aPos: Position = a.position): number {
-  return footprintDistance(aPos, getUnitSize(a), b.position, getUnitSize(b));
+/** Distance between two units */
+export function unitDistance(a: Unit, b: Unit, grid: Grid): number {
+  return footprintDistance(a.position, getUnitSize(a), b.position, getUnitSize(b), grid);
 }
 
 /** True if a unit is next to a (1-tile) building */
-export function isUnitAdjacentToBuilding(unit: Unit, building: Building): boolean {
-  return footprintDistance(unit.position, getUnitSize(unit), building.position, 1) === 1;
+export function isUnitAdjacentToBuilding(unit: Unit, building: Building, grid: Grid): boolean {
+  return footprintDistance(unit.position, getUnitSize(unit), building.position, 1, grid) === 1;
 }
 
 /** Whether a footprint at pos fits inside the map */
 export function footprintInBounds(pos: Position, size: number, state: GameState): boolean {
-  const grid = gridSizeOf(state.map);
-  return getFootprintTiles(pos, size).every(t => inBounds(t, grid));
+  return getFootprintTiles(pos, size).every(t => inBounds(t, state.grid));
 }
 
 /** Mark every tile the unit covers as holding it */

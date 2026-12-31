@@ -7,7 +7,7 @@ import { eventBus } from '../game/events';
 import { getAllValidTargetsInRange } from '../game/combat';
 import { isUnitVisible } from '../game/vision';
 import { getUnitSize, getFootprintTiles, footprintCenter, unitCovers, isUnitAdjacentToBuilding } from '../game/footprint';
-import { TILE_SIZE, boardPixelSize, gridSizeOf, nearestVertex, positionKey, toPixel } from '../game/grid';
+import { TILE_SIZE, boardPixelSize, nearestVertex, positionKey, toPixel } from '../game/grid';
 import './GameBoard.css';
 
 const PANEL_WIDTH = 120;
@@ -271,7 +271,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
     gameEngine.updateHoverPath(v);
   }, []);
 
-  const boardSize = boardPixelSize(gridSizeOf(state.map));
+  const boardSize = boardPixelSize(state.grid);
 
   const movingTitanic = state.phase === 'ACTION_PREVIEW_MOVE' ? selectedTitanic(state) : null;
   const movingSize = movingTitanic ? getUnitSize(movingTitanic) : 1;
@@ -290,7 +290,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
   }
   const ghostCenter = movingTitanic && hoveredVertex &&
     state.movePreview?.reachableTiles.some(t => t.x === hoveredVertex.x && t.y === hoveredVertex.y)
-    ? footprintCenter(hoveredVertex, movingSize)
+    ? footprintCenter(hoveredVertex, movingSize, state.grid)
     : null;
 
   const isSpawnTile = (x: number, y: number) => {
@@ -361,7 +361,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
 const isBlockedEnemy = isBlockedByEnemy(x, y);
             const isFogged = state.fogOfWar && !state.visibleTiles.has(positionKey(tile));
 
-            const center = toPixel(tile);
+            const center = toPixel(tile, state.grid);
 
             let tileClass = 'tile';
             if (isReachable) tileClass += ' tile-reachable';
@@ -420,7 +420,7 @@ const isBlockedEnemy = isBlockedByEnemy(x, y);
           
           const letter = definition.label ?? definition.name.charAt(0).toUpperCase();
           const size = getUnitSize(unit);
-          const center = footprintCenter(unit.position, size);
+          const center = footprintCenter(unit.position, size, state.grid);
           const hpValue = Math.max(1, Math.round((unit.currentHp / unit.maxHp) * 10));
           const isCapturing = (unit as any).capturingBuildingId;
 
@@ -446,7 +446,7 @@ const isBlockedEnemy = isBlockedByEnemy(x, y);
         })}
 
         {movingTitanic && state.movePreview?.reachableTiles.map(r => {
-          const center = footprintCenter(r, movingSize);
+          const center = footprintCenter(r, movingSize, state.grid);
           return (
             <div
               key={`vertex-${r.x}-${r.y}`}
@@ -470,7 +470,7 @@ const isBlockedEnemy = isBlockedByEnemy(x, y);
 
         {state.movePreview?.hoverPath && state.movePreview.hoverPath.map((pos, idx) => {
           // Titanic paths are anchor positions: draw at the centre vertex
-          const center = footprintCenter(pos, movingSize);
+          const center = footprintCenter(pos, movingSize, state.grid);
           return (
             <div
               key={`path-${idx}`}
@@ -492,7 +492,7 @@ const isBlockedEnemy = isBlockedByEnemy(x, y);
         })}
 
         {ambushAt && (
-          <div className="ambush-notice" style={{ left: toPixel(ambushAt).x, top: toPixel(ambushAt).y }}>
+          <div className="ambush-notice" style={{ left: toPixel(ambushAt, state.grid).x, top: toPixel(ambushAt, state.grid).y }}>
             Ambushed!
           </div>
         )}
@@ -540,7 +540,7 @@ function ActionPanel({
   const canCapture = gameEngine.canCapture();
   const canContest = gameEngine.canContest();
 
-  const { x: unitScreenX, y: unitScreenY } = toPixel(unit.position);
+  const { x: unitScreenX, y: unitScreenY } = toPixel(unit.position, state.grid);
 
   const isRightSide = unitScreenX < boardWidth / 2;
 
@@ -588,7 +588,7 @@ function ActionPanel({
       // Skip buildings an enemy Knight is standing on (capture blocked)
       if (gameEngine.isCaptureBlocked(building.id, selectedUnit.owner)) continue;
       
-      const isAdjacent = isUnitAdjacentToBuilding(selectedUnit, building);
+      const isAdjacent = isUnitAdjacentToBuilding(selectedUnit, building, state.grid);
       if (isAdjacent) {
         gameEngine.executeCapture(building.id);
         return;
@@ -604,7 +604,7 @@ function ActionPanel({
     if (!selectedUnit) return;
     
     for (const building of state.buildings.values()) {
-      const isAdjacent = isUnitAdjacentToBuilding(selectedUnit, building);
+      const isAdjacent = isUnitAdjacentToBuilding(selectedUnit, building, state.grid);
       if (!isAdjacent) continue;
       
       const enemyCapturing = [...state.units.values()].find(
@@ -659,15 +659,16 @@ function BuildingActionPanel({
   boardWidth: number;
 }) {
   const state = gameEngine.getState();
-  const isPlacing = state?.phase === 'ACTION_PREVIEW_BUILD';
+  if (!state) return null;
+  const isPlacing = state.phase === 'ACTION_PREVIEW_BUILD';
   const canProduce = gameEngine.canProduce(building.id);
   const options = canProduce && !isPlacing ? gameEngine.getBuildOptions(building.id) : [];
-  const placingDef = isPlacing && state?.buildPreview
+  const placingDef = isPlacing && state.buildPreview
     ? unitRegistry.get(state.buildPreview.definitionId)
     : undefined;
 
   const panelWidth = canProduce ? BUILD_PANEL_WIDTH : PANEL_WIDTH;
-  const { x: buildingScreenX, y: buildingScreenY } = toPixel(building.position);
+  const { x: buildingScreenX, y: buildingScreenY } = toPixel(building.position, state.grid);
 
   const isRightSide = buildingScreenX < boardWidth / 2;
 
@@ -743,7 +744,7 @@ function renderActionPanel() {
     const unit = state.units.get(selectedUnitId);
     if (!unit || unit.hasActed) return null;
 
-    const boardWidth = boardPixelSize(gridSizeOf(state.map)).width;
+    const boardWidth = boardPixelSize(state.grid).width;
     return <ActionPanel unit={unit} boardWidth={boardWidth} />;
   }
   
@@ -755,7 +756,7 @@ function renderActionPanel() {
     const building = state.buildings.get(selectedBuildingId);
     if (!building) return null;
 
-    const boardWidth = boardPixelSize(gridSizeOf(state.map)).width;
+    const boardWidth = boardPixelSize(state.grid).width;
     return <BuildingActionPanel building={building} boardWidth={boardWidth} />;
   }
 

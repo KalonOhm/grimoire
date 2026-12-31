@@ -2,7 +2,7 @@ import { Position, Unit, UnitDefinition, MovementType, UnitCategory, GameState }
 import { terrainRegistry, unitRegistry } from './registry';
 import { getUnitSize, getUnitTiles, getFootprintTiles, footprintInBounds, buildingAtTile } from './footprint';
 import { isUnitVisible } from './vision';
-import { gridSizeOf, neighbors, pathHeuristic, positionKey } from './grid';
+import { neighbors, pathHeuristic, positionKey } from './grid';
 
 /** Fly, hover and jump units move over buildings, and over (or through) enemy ground units */
 export function isAerialMoveType(moveType: MovementType): boolean {
@@ -200,7 +200,7 @@ function searchMoves(
   budget: number = getEffectiveMovePoints(unit, definition),
   avoid: Set<string> = new Set()
 ): MoveSearch {
-  const grid = gridSizeOf(gameState.map);
+  const { grid } = gameState;
   const first = { pos: start, cost: 0 };
   const found: MoveSearch = new Map([[positionKey(start), first]]);
   const open = [first];
@@ -250,7 +250,7 @@ function pathFromSearch(
 ): Position[] | null {
   let current = search.get(positionKey(to));
   if (!current) return null;
-  const grid = gridSizeOf(gameState.map);
+  const { grid } = gameState;
   const path: Position[] = [];
 
   while (current.cost > 0) {
@@ -262,7 +262,7 @@ function pathFromSearch(
       if (!previous || previous.cost >= current.cost) continue;
       const step = getStepCost(unit, definition, pos, current.pos, gameState, 'known');
       if (step === null || previous.cost + step !== current.cost) continue;
-      const score = pathHeuristic(pos, to, start);
+      const score = pathHeuristic(pos, to, start, grid);
       if (score < bestScore) {
         best = previous;
         bestScore = score;
@@ -298,7 +298,7 @@ export function getReachableTiles(unit: Unit, gameState: GameState): Position[] 
 export function getPathCost(unit: Unit, path: Position[], gameState: GameState): number | null {
   const definition = unitRegistry.get(unit.definitionId);
   if (!definition) return null;
-  const grid = gridSizeOf(gameState.map);
+  const { grid } = gameState;
   let cost = 0;
   let previous = unit.position;
   for (const pos of path) {
@@ -363,7 +363,7 @@ export function getBlockedTiles(unit: Unit, gameState: GameState): Position[] {
   if (getUnitSize(unit) > 1) return [];
 
   const maxCost = getEffectiveMovePoints(unit, definition);
-  const grid = gridSizeOf(gameState.map);
+  const { grid } = gameState;
   const blocked = new Map<string, Position>();
 
   for (const from of searchMoves(unit, definition, gameState).values()) {

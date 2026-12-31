@@ -8,6 +8,7 @@ import { Unit, Weapon, CombatResult, Position, ArmorClass, GameState } from './t
 import { unitRegistry, terrainRegistry } from './registry';
 import { isUnitVisible } from './vision';
 import { getUnitSize, getUnitTiles, footprintDistance } from './footprint';
+import { Grid } from './grid';
 
 /** A weapon is usable if it doesn't need ammo, or the unit has ammo left */
 export function weaponReady(unit: Unit, weapon: Weapon | undefined): weapon is Weapon {
@@ -76,7 +77,7 @@ export function getUnitEffectiveness(unit: Unit): number {
 
 /**
  * Check if a target is within weapon range.
- * Uses Manhattan distance (grid-based).
+ * Counts grid steps, ignoring terrain.
  * 
  * @param attackerPos - Position attacking FROM
  * @param defenderPos - Position attacking TO
@@ -87,12 +88,13 @@ export function isInRange(
   attackerPos: Position,
   defenderPos: Position,
   weapon: Weapon,
+  grid: Grid,
   attackerSize: number = 1,
   defenderSize: number = 1
 ): boolean {
   // Distance between the nearest tiles of the two footprints
-  // (plain Manhattan distance for ordinary 1-tile units)
-  const distance = footprintDistance(attackerPos, attackerSize, defenderPos, defenderSize);
+  // (plain grid distance for ordinary 1-tile units)
+  const distance = footprintDistance(attackerPos, attackerSize, defenderPos, defenderSize, grid);
   
   // Must be >= min_range AND <= max_range
   return distance >= weapon.min_range && distance <= weapon.max_range;
@@ -127,7 +129,7 @@ export function canTarget(
 export function getBestRetaliationWeapon(
   defender: Unit,
   target: Unit,
-  _gameState: GameState
+  gameState: GameState
 ): Weapon | undefined {
   const defenderDef = unitRegistry.get(defender.definitionId);
   if (!defenderDef) return undefined;
@@ -146,9 +148,9 @@ export function getBestRetaliationWeapon(
   const dSize = getUnitSize(defender);
   const tSize = getUnitSize(target);
   const auxiliaryViable = weaponReady(defender, auxiliary) && auxiliaryDamage >= 0 && 
-      isInRange(defender.position, target.position, auxiliary, dSize, tSize);
+      isInRange(defender.position, target.position, auxiliary, gameState.grid, dSize, tSize);
   const specialViable = weaponReady(defender, special) && specialDamage >= 0 && 
-      isInRange(defender.position, target.position, special, dSize, tSize);
+      isInRange(defender.position, target.position, special, gameState.grid, dSize, tSize);
 
   // Infantry types → use auxiliary (conserve special ammo, if the special uses any)
   const preferAuxiliary = !!special?.uses_ammo && (targetArmor === 'light_infantry' || 
@@ -172,7 +174,8 @@ export function getBestRetaliationWeapon(
  */
 export function getBestWeaponForTarget(
   attacker: Unit,
-  target: Unit
+  target: Unit,
+  gameState: GameState
 ): Weapon | undefined {
   const attackerDef = unitRegistry.get(attacker.definitionId);
   if (!attackerDef) return undefined;
@@ -191,9 +194,9 @@ export function getBestWeaponForTarget(
   const aSize = getUnitSize(attacker);
   const tSize = getUnitSize(target);
   const auxiliaryViable = weaponReady(attacker, auxiliary) && auxiliaryDamage >= 0 && 
-      isInRange(attacker.position, target.position, auxiliary, aSize, tSize);
+      isInRange(attacker.position, target.position, auxiliary, gameState.grid, aSize, tSize);
   const specialViable = weaponReady(attacker, special) && specialDamage >= 0 && 
-      isInRange(attacker.position, target.position, special, aSize, tSize);
+      isInRange(attacker.position, target.position, special, gameState.grid, aSize, tSize);
 
   // Infantry types → use auxiliary (conserve special ammo, if the special uses any)
   const preferAuxiliary = !!special?.uses_ammo && (targetArmor === 'light_infantry' || 
@@ -237,7 +240,7 @@ export function getValidTargets(
     if (!canTarget(attacker, unit, weapon, gameState)) continue;
     
     // Check if in range
-    if (!isInRange(fromPosition, unit.position, weapon, getUnitSize(attacker), getUnitSize(unit))) continue;
+    if (!isInRange(fromPosition, unit.position, weapon, gameState.grid, getUnitSize(attacker), getUnitSize(unit))) continue;
     
     targets.push(unit);
   }
@@ -307,10 +310,11 @@ function applyRangePenalty(
   attackerPos: Position,
   defenderPos: Position,
   weapon: Weapon,
+  grid: Grid,
   attackerSize: number = 1,
   defenderSize: number = 1
 ): number {
-  const distance = footprintDistance(attackerPos, attackerSize, defenderPos, defenderSize);
+  const distance = footprintDistance(attackerPos, attackerSize, defenderPos, defenderSize, grid);
 
   // No penalty at melee/close range
   if (distance <= 1) {
@@ -388,7 +392,7 @@ export function calculateDamage(
   let damage = baseDamage * attackerEffectiveness;
 
   // Step 3: Apply range penalty
-  damage = applyRangePenalty(damage, fromPosition, defender.position, weapon, getUnitSize(attacker), getUnitSize(defender));
+  damage = applyRangePenalty(damage, fromPosition, defender.position, weapon, gameState.grid, getUnitSize(attacker), getUnitSize(defender));
 
   // Step 4: Apply terrain defense reduction
   const terrainDefense = getTerrainDefense(defender, gameState);
@@ -437,14 +441,14 @@ export function canRetaliate(
 
   // Check if special weapon can target and is in range
   if (weaponReady(defender, specialWeapon) && canTarget(defender, attacker, specialWeapon, gameState)) {
-    if (isInRange(defenderPosition, attacker.position, specialWeapon, dSize, aSize)) {
+    if (isInRange(defenderPosition, attacker.position, specialWeapon, gameState.grid, dSize, aSize)) {
       return true;
     }
   }
 
   // Check if auxiliary weapon can target and is in range
   if (weaponReady(defender, auxiliaryWeapon) && canTarget(defender, attacker, auxiliaryWeapon, gameState)) {
-    if (isInRange(defenderPosition, attacker.position, auxiliaryWeapon, dSize, aSize)) {
+    if (isInRange(defenderPosition, attacker.position, auxiliaryWeapon, gameState.grid, dSize, aSize)) {
       return true;
     }
   }

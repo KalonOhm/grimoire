@@ -1,7 +1,7 @@
 import { GameState, Unit } from './types';
 import { unitRegistry } from './registry';
 import { getUnitSize, getUnitTiles, unitDistance } from './footprint';
-import { gridSizeOf, positionKey, positionsInRange } from './grid';
+import { positionKey, positionsInRange } from './grid';
 
 export function updateVision(state: GameState): void {
   if (!state.fogOfWar) {
@@ -10,7 +10,7 @@ export function updateVision(state: GameState): void {
 
   state.visibleTiles.clear();
   const activePlayer = state.activePlayer;
-  const grid = gridSizeOf(state.map);
+  const { grid } = state;
 
   // Add vision from buildings
   for (const building of state.buildings.values()) {
@@ -76,7 +76,7 @@ export function isUnitVisible(unit: Unit, state: GameState): boolean {
       // Must be adjacent (distance 1) or on the same tile (distance 0) to be seen
       for (const friendlyUnit of state.units.values()) {
         if (friendlyUnit.owner === state.activePlayer) {
-          if (unitDistance(friendlyUnit, unit) <= 1) {
+          if (unitDistance(friendlyUnit, unit, state.grid) <= 1) {
             return true;
           }
         }
