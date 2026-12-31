@@ -6,7 +6,7 @@ import { gameEngine } from '../game/engine';
 import { eventBus } from '../game/events';
 import { getAllValidTargetsInRange, getThreatTiles, getThreatenedTargets, weaponChoices } from '../game/combat';
 import { isUnitVisible } from '../game/vision';
-import { getReachableTiles } from '../game/movement';
+import { getReachableTiles, planMoveEffects } from '../game/movement';
 import { FLOWER_SIZE, getUnitSize, getFootprintTiles, nearestStand, getUnitTiles, footprintCenter, unitCovers, isUnitAdjacentToBuilding } from '../game/footprint';
 import { Grid, PixelPoint, TILE_SIZE, boardPixelSize, isHexVertex, positionKey, samePosition, tileCorners, tilesOutline, toPixel } from '../game/grid';
 import './GameBoard.css';
@@ -78,7 +78,6 @@ const STRIPE_ANGLE = { hex: 30, square: 45 } as const;
 /** Striped highlight fills (used from GameBoard.css as url(#id)) */
 const HIGHLIGHT_STRIPES = [
   { id: 'stripes-reachable', color: 'rgba(220, 235, 255, 0.35)', width: 6, lean: 1 },
-  { id: 'stripes-titan-zone', color: 'rgba(220, 235, 255, 0.2)', width: 4, lean: 1 },
   { id: 'stripes-attack', color: 'rgba(255, 90, 90, 0.5)', width: 6, lean: 1 },
   { id: 'stripes-spawn', color: 'rgba(255, 215, 100, 0.5)', width: 6, lean: 1 },
   // Threat leans the other way (square-on to the other pair of slanted hex edges)
@@ -140,6 +139,8 @@ interface ArrowSize {
 const TILE_ARROW: ArrowSize = { start: 34, lineWidth: 14, headLength: 28, headHalfWidth: 20, overshoot: 14 };
 /** For steps between hex vertices, which are only 37px long */
 const VERTEX_ARROW: ArrowSize = { start: 20, lineWidth: 11, headLength: 20, headHalfWidth: 15, overshoot: 10 };
+/** From a unit being shoved to where it ends up: stops at the edge of the token there */
+const SHOVE_ARROW: ArrowSize = { start: 8, lineWidth: 6, headLength: 14, headHalfWidth: 11, overshoot: -20 };
 
 /** The planned move: a line through the centre of every step, ending in an arrowhead */
 function MoveArrow({ points, size }: { points: PixelPoint[]; size: ArrowSize }) {
@@ -168,6 +169,55 @@ function MoveArrow({ points, size }: { points: PixelPoint[]; size: ArrowSize }) 
     <>
       <polyline className="move-arrow-line" points={line} strokeWidth={size.lineWidth} />
       <polygon className="move-arrow-head" points={head} />
+    </>
+  );
+}
+
+interface MoveEffectMarksProps {
+  shovedTo: Map<string, Position | null>;
+  trampled: Map<string, { damage: number; destroyed: boolean }>;
+  state: GameState;
+}
+
+/**
+ * What the planned move does to other units: an arrow to a ghost of each one
+ * that gets shoved, and the damage to each one that gets trampled.
+ */
+function MoveEffectMarks({ shovedTo, trampled, state }: MoveEffectMarksProps) {
+  const ids = new Set([...shovedTo.keys(), ...trampled.keys()]);
+  const boardSize = boardPixelSize(state.grid);
+  const marks = [...ids].flatMap(id => {
+    const unit = state.units.get(id);
+    const definition = unit && unitRegistry.get(unit.definitionId);
+    if (!unit || !definition) return [];
+    const to = shovedTo.get(id) ?? null;
+    return [{
+      id,
+      from: footprintCenter(unit.position, getUnitSize(unit), state.grid),
+      to: to && toPixel(to, state.grid),
+      label: definition.label ?? definition.name.charAt(0).toUpperCase(),
+      color: PLAYER_COLORS[unit.owner].bg,
+      damage: trampled.get(id)?.damage,
+      destroyed: trampled.get(id)?.destroyed || (shovedTo.has(id) && !to),
+    }];
+  });
+
+  return (
+    <>
+      <svg className="move-arrow shove-arrow" width={boardSize.width} height={boardSize.height}>
+        {marks.map(({ id, from, to }) => to && <MoveArrow key={id} points={[from, to]} size={SHOVE_ARROW} />)}
+      </svg>
+      {marks.map(({ id, from, to, label, color, damage, destroyed }) => {
+        const at = to ?? from;
+        return (
+          <div key={id} className="move-effect" style={{ left: at.x, top: at.y }}>
+            {to && <div className="shove-ghost" style={{ borderColor: color, color }}>{label}</div>}
+            {destroyed
+              ? <span className="trample-kill">✕</span>
+              : damage !== undefined && <span className="trample-damage">-{damage}</span>}
+          </div>
+        );
+      })}
     </>
   );
 }
@@ -488,25 +538,29 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
   }
   const movingSize = movingTitanic ? getUnitSize(movingTitanic) : 1;
 
-  const isReachableTile = (x: number, y: number) => {
-    if (movingTitanic) return false; // titanic destinations are shown as vertices instead
-    return state.movePreview?.reachableTiles.some(t => t.x === x && t.y === y);
-  };
-
-  // Every tile some reachable titanic position would cover (light highlight)
-  const titanZone = new Set<string>();
-  if (movingTitanic && state.movePreview) {
-    for (const r of state.movePreview.reachableTiles) {
-      for (const t of getFootprintTiles(r, movingSize)) titanZone.add(positionKey(t));
-    }
+  // Every tile the unit could end up covering
+  const reachableZone = new Set<string>();
+  for (const r of state.movePreview?.reachableTiles ?? []) {
+    for (const t of getFootprintTiles(r, movingSize)) reachableZone.add(positionKey(t));
   }
-  // Where it would stand at the hovered vertex
-  const ghostAt = movingTitanic && hoveredVertex &&
-    state.movePreview?.reachableTiles.some(t => samePosition(t, hoveredVertex))
-    ? hoveredVertex
+
+  // Where the unit would stand if the player clicked now, and what that would do to others
+  const hoveredStand = movingTitanic ? hoveredVertex : hoveredTile;
+  const ghostAt = state.phase === 'ACTION_PREVIEW_MOVE' && hoveredStand &&
+    state.movePreview?.reachableTiles.some(t => samePosition(t, hoveredStand))
+    ? hoveredStand
     : null;
-  const ghostOutline = ghostAt && hexesOutline(ghostAt, movingSize, state.grid, 1.5);
-  const ghostCenter = ghostAt && !ghostOutline ? footprintCenter(ghostAt, movingSize, state.grid) : null;
+  const ghostOutline = ghostAt && insetCorners(
+    tilesOutline(getFootprintTiles(ghostAt, movingSize), state.grid),
+    footprintCenter(ghostAt, movingSize, state.grid),
+    3 / movingSize
+  );
+  const ghostPath = state.movePreview?.hoverPath ?? [];
+  const effects = selectedUnit && ghostAt && ghostPath.length > 0 && samePosition(ghostPath[ghostPath.length - 1], ghostAt)
+    ? planMoveEffects(selectedUnit, ghostPath, state, 'known')
+    : null;
+  const shovedTo = new Map(effects?.shoved.map(s => [s.unit.instanceId, s.to]));
+  const trampled = new Map(effects?.trampled.map(t => [t.unit.instanceId, t]));
 
   // Units on several hexes are outlined as one shape rather than tile by tile
   const hexesUnits = [...state.units.values()]
@@ -607,8 +661,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
               else if (threatZone.has(key) && !(threatUnit && unitCovers(threatUnit, x, y))) {
                 overlays.push('tile-threat');
               }
-              if (isReachableTile(x, y)) overlays.push('tile-reachable');
-              if (titanZone.has(positionKey(tile))) overlays.push('tile-titan-zone');
+              if (reachableZone.has(key)) overlays.push('tile-reachable');
               if (isBlocked) overlays.push('tile-blocked');
               if (isAttackTarget(x, y)) overlays.push('tile-attack-target');
               if (isSpawnTile(x, y)) overlays.push('tile-spawn');
@@ -705,7 +758,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
             <div
               key={unit.instanceId}
               data-unit-id={unit.instanceId}
-              className={`unit ${shape ? `unit-hexes ${size === FLOWER_SIZE ? 'unit-flower' : ''}` : size > 1 ? 'unit-titanic' : ''} ${isSpent ? 'unit-spent' : ''} ${isCapturing ? 'unit-capturing' : ''}`}
+              className={`unit ${shape ? `unit-hexes ${size === FLOWER_SIZE ? 'unit-flower' : ''}` : size > 1 ? 'unit-titanic' : ''} ${isSpent ? 'unit-spent' : ''} ${isCapturing ? 'unit-capturing' : ''} ${shovedTo.has(unit.instanceId) ? 'unit-shoved' : ''}`}
               style={{
                 // Centre of the footprint (the centre vertex for a 2x2 unit)
                 left: center.x,
@@ -730,33 +783,10 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
           );
         })}
 
-        {movingTitanic && state.movePreview?.reachableTiles.map(r => {
-          const center = footprintCenter(r, movingSize, state.grid);
-          return (
-            <div
-              key={`vertex-${positionKey(r)}`}
-              className={`titan-vertex ${isHexVertex(r) ? 'titan-vertex-hex' : ''}`}
-              style={{ left: center.x, top: center.y }}
-            />
-          );
-        })}
-
         {ghostOutline && (
-          <svg className="hexes-ghost" width={boardSize.width} height={boardSize.height}>
+          <svg className="move-ghost" width={boardSize.width} height={boardSize.height}>
             <polygon points={svgPoints(ghostOutline)} />
           </svg>
-        )}
-
-        {ghostCenter && (
-          <div
-            className="titan-ghost"
-            style={{
-              left: ghostCenter.x - (movingSize * TILE_SIZE) / 2,
-              top: ghostCenter.y - (movingSize * TILE_SIZE) / 2,
-              width: movingSize * TILE_SIZE,
-              height: movingSize * TILE_SIZE,
-            }}
-          />
         )}
 
         {selectedUnit && state.movePreview?.hoverPath && state.movePreview.hoverPath.length > 0 && (
@@ -769,6 +799,8 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
             />
           </svg>
         )}
+
+        {effects && <MoveEffectMarks shovedTo={shovedTo} trampled={trampled} state={state} />}
 
         {ambushAt && (
           <div className="ambush-notice" style={{ left: toPixel(ambushAt, state.grid).x, top: toPixel(ambushAt, state.grid).y }}>

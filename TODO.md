@@ -39,7 +39,7 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] Tiles as SVG `<polygon>`s (`tileCorners` in grid.ts, squares too); reachable / blocked / attack / spawn / titan-zone highlights, fog and the blocked X are drawn on top of each tile; selection and spawn outlines in a layer above all tiles; buildings are SVG triangles
 - [x] Unit tokens and menus stay HTML, positioned via `toPixel`; clicks and hovers come from the SVG tile polygons (SVG hit-testing)
 - [x] Hex vertices in grid.ts: `HexVertex` = tile + `top`/`bottom` corner (names each vertex once), `hexVertexTiles` (the 3 hexes around it). Used by tri-hex units since Phase 5; `nearestVertex` and `toPixel` handle both shapes
-- [x] Highlights are diagonal stripes over the terrain (SVG `<pattern>`s in board space, so they run on across tiles; at 60° on hexes, square-on to two edges, 45° on squares; 3 lines 6px wide across each hex): pale for reachable, red for attack targets, yellow for spawn tiles, faint for the titan zone. A solid blue tint looked like water
+- [x] Highlights are diagonal stripes over the terrain (SVG `<pattern>`s in board space, so they run on across tiles; at 60° on hexes, square-on to two edges, 45° on squares; 3 lines 6px wide across each hex): pale for reachable, red for attack targets, yellow for spawn tiles. A solid blue tint looked like water
 - [x] The planned path is a wide, slightly see-through pale arrow, from the unit through every step to the destination (`MoveArrow` in GameBoard.tsx). It replaces the white dots, which were hard to see on the pale stripes
 
 ### Phase 5 - Size classes & footprints
@@ -57,7 +57,8 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] Colossus: 2 movement, 400 HP, Plummet Gun (3-6, so it can't hit what is at its feet), sweeping Footfall
 - [x] `shoves` keyword (Colossus): can stop on single-tile units of either side, which are pushed to the nearest free tile. Enemies also take trample damage. Without it, one squad could block the biggest unit in the game. Other big units still block it
 - [x] The Weighing Ground (`weighing_ground.json`, 19x13): a bigger mirrored hex map with a Colossus per side
-- [ ] Show in the move preview which units would be shoved, and where to
+- [x] Shove preview: units in the way fade, with an amber arrow to a ghost where they'll land. Trampled enemies (by giants too) show the damage, or a red ✕ if it kills them. `planMoveEffects` works it out once for both the preview and the move, ignoring hidden enemies in the preview
+- [x] Every unit gets the dashed outline at its destination in the move preview, and the same stripes for its range. The corner diamonds for big units are gone
 
 ### Phase 6 - Hex test map & balance
 - [x] One small hex test map: Hex Proving Grounds (`hex_range.json`, 15x9) - armies left and right, mirrored across a river with a bridge, fog off

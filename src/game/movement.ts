@@ -1,8 +1,8 @@
 import { Position, Unit, UnitDefinition, MovementType, GameState } from './types';
 import { terrainRegistry, unitHasKeyword, unitRegistry } from './registry';
-import { getUnitSize, getUnitTiles, getFootprintTiles, getEnteredTiles, footprintInBounds, buildingAtTile } from './footprint';
+import { getUnitSize, getUnitTiles, getFootprintTiles, getEnteredTiles, footprintCenter, footprintInBounds, buildingAtTile } from './footprint';
 import { isUnitVisible } from './vision';
-import { neighbors, pathHeuristic, positionKey, samePosition } from './grid';
+import { distance, neighbors, pathHeuristic, positionKey, samePosition, toPixel } from './grid';
 
 /** Fly, hover and jump units move over buildings, and over (or through) enemy ground units */
 export function isAerialMoveType(moveType: MovementType): boolean {
@@ -371,6 +371,102 @@ export function getBlockedTiles(unit: Unit, gameState: GameState): Position[] {
   }
 
   return [...blocked.values()];
+}
+
+// ============================================================================
+// EFFECTS ON WHAT'S UNDERFOOT
+// ============================================================================
+
+export interface MoveEffects {
+  /** Enemy ground units a striding unit steps on */
+  trampled: { unit: Unit; damage: number; destroyed: boolean }[];
+  /** Units pushed out of the way; `to` is null if there is nowhere left to stand */
+  shoved: { unit: Unit; to: Position | null }[];
+  /** Buildings a titanic unit steps on, each once, whoever owns them */
+  crushedBuildingIds: string[];
+}
+
+/**
+ * What a unit does to everything it steps on along `steps`, without changing
+ * anything. The move preview shows this for the known board, where hidden
+ * enemies don't exist, and the move itself applies it for the real one.
+ */
+export function planMoveEffects(unit: Unit, steps: Position[], gameState: GameState, board: Board): MoveEffects {
+  const effects: MoveEffects = { trampled: [], shoved: [], crushedBuildingIds: [] };
+  const definition = unitRegistry.get(unit.definitionId);
+  if (!definition || steps.length === 0) return effects;
+  const { grid } = gameState;
+  const size = getUnitSize(unit);
+
+  const steppedOn = new Set<Unit>();
+  const buildingIds = new Set<string>();
+  let previous = unit.position;
+  for (const step of steps) {
+    for (const t of getEnteredTiles(previous, step, size)) {
+      const { content } = gameState.map[t.y][t.x];
+      const other = content.type === 'unit' ? gameState.units.get(content.unitId) : undefined;
+      if (other && other !== unit && (board === 'real' || isUnitVisible(other, gameState))) steppedOn.add(other);
+      const building = buildingAtTile(gameState, t.x, t.y);
+      if (building) buildingIds.add(building.id);
+    }
+    previous = step;
+  }
+
+  if (unitHasKeyword(unit, 'titanic')) effects.crushedBuildingIds = [...buildingIds];
+
+  const pct = definition.trample_damage_pct ?? 0;
+  if (unitHasKeyword(unit, 'strides') && pct > 0) {
+    for (const victim of steppedOn) {
+      if (victim.owner === unit.owner) continue;
+      if (unitRegistry.get(victim.definitionId)?.category === 'aircraft') continue; // can't step on fliers
+      const damage = Math.max(1, Math.round(victim.maxHp * pct / 100));
+      effects.trampled.push({ unit: victim, damage, destroyed: victim.currentHp <= damage });
+    }
+  }
+
+  if (unitHasKeyword(unit, 'shoves')) {
+    const end = steps[steps.length - 1];
+    const dead = new Set(effects.trampled.filter(t => t.destroyed).map(t => t.unit));
+    // Tiles nobody can be pushed to: under the mover, or already given to someone
+    const taken = new Set(getFootprintTiles(end, size).map(positionKey));
+    // Outermost first, so nobody takes the spot right behind someone nearer the edge
+    const inTheWay = [...steppedOn]
+      .filter(u => !dead.has(u) && getUnitTiles(u).some(t => taken.has(positionKey(t))))
+      .sort((a, b) => distance(b.position, end, grid) - distance(a.position, end, grid));
+
+    const isFree = (tile: Position) => {
+      if (taken.has(positionKey(tile)) || buildingAtTile(gameState, tile.x, tile.y)) return false;
+      const { content } = gameState.map[tile.y][tile.x];
+      const other = content.type === 'unit' ? gameState.units.get(content.unitId) : undefined;
+      return !other || other === unit || dead.has(other) || (board === 'known' && !isUnitVisible(other, gameState));
+    };
+
+    const center = footprintCenter(end, size, grid);
+    const before = footprintCenter(steps[steps.length - 2] ?? unit.position, size, grid);
+    for (const victim of inTheWay) {
+      const moveType = unitRegistry.get(victim.definitionId)?.movement.type;
+      // Straight out from the mover's centre; from right under it, the way it was going
+      const at = toPixel(victim.position, grid);
+      const under = samePosition(victim.position, end);
+      const aim = under
+        ? { x: 2 * center.x - before.x, y: 2 * center.y - before.y }
+        : { x: 2 * at.x - center.x, y: 2 * at.y - center.y };
+      let to: Position | null = null;
+      let best = [Infinity, Infinity];
+      for (const tile of gameState.map.flat()) {
+        if (!moveType || !isFree(tile) || !canEndMoveOn(tile.terrainId, moveType)) continue;
+        const p = toPixel(tile, grid);
+        const score = [distance(victim.position, tile, grid), Math.hypot(p.x - aim.x, p.y - aim.y)];
+        if (score[0] < best[0] || (score[0] === best[0] && score[1] < best[1])) {
+          best = score;
+          to = { x: tile.x, y: tile.y };
+        }
+      }
+      if (to) taken.add(positionKey(to));
+      effects.shoved.push({ unit: victim, to });
+    }
+  }
+  return effects;
 }
 
 // ============================================================================

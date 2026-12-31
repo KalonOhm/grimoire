@@ -9,7 +9,7 @@ import { gameEngine } from './engine';
 import { distance, hexesAround, inBounds, positionKey } from './grid';
 import { loadAllData } from './loader';
 import { getUnitTiles } from './footprint';
-import { extendPath, findPath, getPathCost, getReachableTiles, isLegalPath } from './movement';
+import { extendPath, findPath, getPathCost, getReachableTiles, isLegalPath, planMoveEffects } from './movement';
 import { mapRegistry, terrainRegistry, unitRegistry } from './registry';
 import { HexCorner, MapData, PlayerId, Position, TerrainType, UnitDefinition } from './types';
 
@@ -337,6 +337,43 @@ describe('the Colossus', () => {
       expect(state.map[y][x].content).toEqual({ type: 'unit', unitId: id });
     }
     expect(distance(friend.position, p(4, 5), state.grid)).toBeLessThanOrEqual(2);
+  });
+
+  it('does exactly what the preview says, pushing units straight out', () => {
+    const { state, units } = start([
+      ['colossus', 1, 2, 4], ['iron_sow', 2, 4, 4], ['plumbliner_squad', 1, 5, 4], ['featherweight_squad', 2, 4, 3],
+      ['thrown_anvil', 2, 3, 5], ['featherweight_squad', 2, 8, 8]]);
+    const [colossus, under, right, weak, flyer] = units;
+    // 75 HP, 25% of which rounds to 19
+    weak.currentHp = 19;
+    const path = [p(3, 4), p(4, 4)];
+    const plan = planMoveEffects(colossus, path, state, 'known');
+    expect(plan.trampled.map(t => [t.unit, t.damage, t.destroyed])).toEqual(
+      expect.arrayContaining([[under, 30, false], [weak, 19, true]]));
+    expect(plan.trampled).toHaveLength(2); // not the friend or the flyer
+    expect(plan.shoved.map(s => s.unit)).toEqual(expect.arrayContaining([under, right, flyer]));
+    expect(plan.shoved).toHaveLength(3); // the dead don't need moving
+    expect(plan.shoved.find(s => s.unit === right)!.to).toEqual(p(6, 4));
+    expect(under.currentHp).toBe(under.maxHp); // only a plan
+
+    const hp = new Map(plan.trampled.map(t => [t.unit, t.unit.currentHp - t.damage]));
+    move(colossus, path);
+    for (const { unit, to } of plan.shoved) expect(unit.position).toEqual(to);
+    expect(under.currentHp).toBe(hp.get(under));
+    expect(state.units.has(weak.instanceId)).toBe(false);
+  });
+
+  it("doesn't give away hidden enemies in the preview", () => {
+    const terrain = Array.from({ length: 9 }, () => Array(9).fill('plains'));
+    terrain[4][6] = 'forest';
+    const { state, units: [colossus, hidden] } = start(
+      [['colossus', 1, 3, 4], ['plumbliner_squad', 2, 6, 4]], { terrain, fogOfWar: true });
+    const path = [p(4, 4), p(5, 4)];
+    expect(planMoveEffects(colossus, path, state, 'known')).toEqual({ trampled: [], shoved: [], crushedBuildingIds: [] });
+    move(colossus, path);
+    expect(colossus.position).toEqual(p(5, 4));
+    expect(hidden.position).toEqual(p(7, 4));
+    expect(hidden.currentHp).toBe(75);
   });
 
   it("can't stop on other big units", () => {
