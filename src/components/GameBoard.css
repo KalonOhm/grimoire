@@ -302,6 +302,58 @@
   z-index: 12;
 }
 
+/* Vertices are closer together on hexes */
+.titan-vertex-hex {
+  width: 8px;
+  height: 8px;
+}
+
+/* Three-hex units: the token is the shape of its hexes, around the shared corner */
+.unit-trihex {
+  border: none;
+  z-index: 11;
+}
+
+.unit-trihex .unit-letter {
+  font-size: 22px;
+}
+
+.unit-trihex .unit-letter,
+.unit-trihex .unit-hp {
+  position: relative; /* above the shape */
+}
+
+.unit-shape {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+}
+
+.unit-shape polygon {
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.trihex-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 12;
+}
+
+.trihex-ghost polygon {
+  fill: rgba(68, 136, 255, 0.25);
+  stroke: rgba(255, 255, 255, 0.9);
+  stroke-width: 3;
+  stroke-dasharray: 7 5;
+  stroke-linejoin: round;
+}
+
 .titan-ghost {
   position: absolute;
   box-sizing: border-box;
@@ -336,7 +388,6 @@
 .move-arrow-line {
   fill: none;
   stroke: rgb(220, 235, 255); /* same tint as the reachable stripes */
-  stroke-width: 14;
   stroke-linejoin: round;
   stroke-linecap: round;
 }

@@ -112,9 +112,16 @@ function validateMap(mapData: MapData, source: string): string[] {
     }
     // Trihex units cover a 2x2 block on square maps, with position as its top-left tile
     const size = footprintSize(definition?.footprint);
-    // A 2x2 block has no sensible shape on hexes (Roadmap Phase 5 adds one)
+    // On hexes they stand on a corner instead, so the map has to say which
+    const { corner } = unitPlacement.position;
     if (size > 1 && gridType === 'hex') {
-      errors.push(`${label}: ${unitPlacement.definitionId} can't be used on a hex map yet`);
+      if (corner !== 'top' && corner !== 'bottom') {
+        errors.push(`${label}: ${unitPlacement.definitionId} at (${positionKey(unitPlacement.position)}) needs a corner, "top" or "bottom"`);
+        continue;
+      }
+    } else if (corner !== undefined) {
+      errors.push(`${label}: ${unitPlacement.definitionId} at (${positionKey(unitPlacement.position)}) can't have a corner`);
+      continue;
     }
     for (const tile of getFootprintTiles(unitPlacement.position, size)) {
       const key = positionKey(tile);

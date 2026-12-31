@@ -2,20 +2,21 @@
 // FOOTPRINTS - units that cover more than one tile
 // ============================================================================
 // A footprint is a list of tile offsets from the unit's position (its anchor).
-// On square maps a trihex unit covers a 2x2 block (size 2) with the anchor at
-// its top-left. Its "centre vertex" is the corner shared by those four tiles.
+// A trihex unit's position is a hex vertex, and it covers the three hexes there.
+// On square maps it covers a 2x2 block (size 2) instead, with the anchor at its
+// top-left. Its "centre vertex" is the corner shared by those four tiles.
 // This file is only about shape: rules for big units hang off their keywords.
 
 import { Footprint, GameState, Position, Unit, Building } from './types';
 import { unitHasKeyword, unitRegistry } from './registry';
-import { Grid, PixelPoint, distance, inBounds, positionKey, toPixel } from './grid';
+import { Grid, PixelPoint, distance, hexVertexTiles, inBounds, isHexVertex, positionKey, toPixel } from './grid';
 
 /** Width in tiles of the block a footprint covers on a square map */
 export function footprintSize(footprint: Footprint = 'single'): number {
   return footprint === 'single' ? 1 : 2;
 }
 
-/** Footprint size of a unit (1 for single-tile units, 2 for a 2x2 block) */
+/** Footprint size of a unit: 1 for single-tile units, 2 for bigger ones (2x2, or 3 hexes) */
 export function getUnitSize(unit: Unit): number {
   return footprintSize(unitRegistry.get(unit.definitionId)?.footprint);
 }
@@ -31,6 +32,7 @@ function footprintOffsets(size: number): Position[] {
 
 /** Every tile covered by a footprint anchored at pos */
 export function getFootprintTiles(pos: Position, size: number): Position[] {
+  if (isHexVertex(pos)) return hexVertexTiles(pos);
   return footprintOffsets(size).map(o => ({ x: pos.x + o.x, y: pos.y + o.y }));
 }
 
@@ -48,7 +50,7 @@ export function getEnteredTiles(from: Position, to: Position, size: number): Pos
   return getFootprintTiles(to, size).filter(t => !before.has(positionKey(t)));
 }
 
-/** Centre of a footprint in pixels (the centre vertex for a 2x2 unit) */
+/** Centre of a footprint in pixels (the centre vertex for bigger units) */
 export function footprintCenter(pos: Position, size: number, grid: Grid): PixelPoint {
   const centers = getFootprintTiles(pos, size).map(t => toPixel(t, grid));
   return {

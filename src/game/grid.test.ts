@@ -9,15 +9,15 @@ import {
   fromPixel,
   gridOf,
   hexVertexTiles,
-  hexVertexToPixel,
   inBounds,
-  nearestHexVertex,
   nearestVertex,
   neighbors,
   pathHeuristic,
   positionKey,
   positionsInRange,
+  samePosition,
   tileCorners,
+  tilesOutline,
   toPixel,
 } from './grid';
 
@@ -211,7 +211,7 @@ describe('square grid', () => {
       const corner = { x: (p.x + 1) * TILE_SIZE, y: (p.y + 1) * TILE_SIZE };
       const near = TILE_SIZE * 0.4;
       for (const [dx, dy] of [[0, 0], [near, near], [-near, near], [near, -near], [-near, -near]]) {
-        expect(nearestVertex({ x: corner.x + dx, y: corner.y + dy })).toEqual(p);
+        expect(nearestVertex({ x: corner.x + dx, y: corner.y + dy }, SQUARE)).toEqual(p);
       }
     }
   });
@@ -318,17 +318,16 @@ describe('hex grid', () => {
 
 describe('hex vertices', () => {
   const corner = (p: { x: number; y: number }) => `${Math.round(p.x * 1000)},${Math.round(p.y * 1000)}`;
-  const vertexKey = (v: HexVertex) => `${positionKey(v.tile)}:${v.corner}`;
 
   it('names every hex corner exactly once, as the top or bottom of one hex', () => {
     const names = new Map<string, string>();
     for (let y = -1; y <= SIZE.height; y++) {
       for (let x = -1; x <= SIZE.width; x++) {
         for (const c of ['top', 'bottom'] as const) {
-          const v: HexVertex = { tile: { x, y }, corner: c };
-          const at = corner(hexVertexToPixel(v, HEX));
-          expect(names.get(at), vertexKey(v)).toBeUndefined();
-          names.set(at, vertexKey(v));
+          const v: HexVertex = { x, y, corner: c };
+          const at = corner(toPixel(v, HEX));
+          expect(names.get(at), positionKey(v)).toBeUndefined();
+          names.set(at, positionKey(v));
         }
       }
     }
@@ -341,13 +340,13 @@ describe('hex vertices', () => {
   it('lists the three hexes that meet at a vertex, each with that vertex as a corner', () => {
     for (const p of ALL) {
       for (const c of ['top', 'bottom'] as const) {
-        const v: HexVertex = { tile: p, corner: c };
+        const v: HexVertex = { ...p, corner: c };
         const tiles = hexVertexTiles(v);
         expect(tiles[0]).toEqual(p);
         expect(new Set(tiles.map(positionKey)).size).toBe(3);
-        const at = corner(hexVertexToPixel(v, HEX));
+        const at = corner(toPixel(v, HEX));
         for (const t of tiles) {
-          expect(tileCorners(t, HEX).map(corner), `${vertexKey(v)} in ${positionKey(t)}`).toContain(at);
+          expect(tileCorners(t, HEX).map(corner), `${positionKey(v)} in ${positionKey(t)}`).toContain(at);
         }
         // The three are all neighbours of each other
         expect(distance(tiles[1], tiles[2], HEX)).toBe(1);
@@ -361,15 +360,15 @@ describe('hex vertices', () => {
     const all: HexVertex[] = [];
     for (let y = -3; y <= SIZE.height + 2; y++) {
       for (let x = -3; x <= SIZE.width + 2; x++) {
-        all.push({ tile: { x, y }, corner: 'top' }, { tile: { x, y }, corner: 'bottom' });
+        all.push({ x, y, corner: 'top' }, { x, y, corner: 'bottom' });
       }
     }
     const size = boardPixelSize(HEX);
     for (let y = -TILE_SIZE / 2; y < size.height + TILE_SIZE / 2; y += 4.7) {
       for (let x = -TILE_SIZE / 2; x < size.width + TILE_SIZE / 2; x += 5.3) {
-        const gap = (v: HexVertex) => Math.hypot(hexVertexToPixel(v, HEX).x - x, hexVertexToPixel(v, HEX).y - y);
+        const gap = (v: Position) => Math.hypot(toPixel(v, HEX).x - x, toPixel(v, HEX).y - y);
         const nearest = Math.min(...all.map(gap));
-        expect(gap(nearestHexVertex({ x, y }, HEX)), `${x},${y}`).toBeCloseTo(nearest);
+        expect(gap(nearestVertex({ x, y }, HEX)), `${x},${y}`).toBeCloseTo(nearest);
       }
     }
   });
@@ -377,10 +376,43 @@ describe('hex vertices', () => {
   it('snaps each vertex pixel to itself', () => {
     for (const p of ALL) {
       for (const c of ['top', 'bottom'] as const) {
-        const v: HexVertex = { tile: p, corner: c };
-        expect(nearestHexVertex(hexVertexToPixel(v, HEX), HEX)).toEqual(v);
+        const v: HexVertex = { ...p, corner: c };
+        expect(nearestVertex(toPixel(v, HEX), HEX)).toEqual(v);
       }
     }
+  });
+
+  it('steps along the three edges, swapping one hex and flipping the triangle', () => {
+    for (const p of ALL) {
+      for (const c of ['top', 'bottom'] as const) {
+        const v: HexVertex = { ...p, corner: c };
+        const tiles = hexVertexTiles(v);
+        if (!tiles.every(t => inBounds(t, HEX))) continue;
+        const next = neighbors(v, HEX);
+        const here = toPixel(v, HEX);
+        for (const n of next) {
+          expect(n.corner).not.toBe(c);
+          const there = toPixel(n, HEX);
+          expect(Math.hypot(there.x - here.x, there.y - here.y)).toBeCloseTo(TILE_SIZE / Math.sqrt(3));
+          const kept = hexVertexTiles(n as HexVertex).filter(t => tiles.some(u => samePosition(t, u)));
+          expect(kept).toHaveLength(2);
+          expect(neighbors(n, HEX)).toContainEqual(v); // and back again
+        }
+        // All three, except where the triangle would hang off the board
+        const inside = p.x > 0 && p.y > 1 && p.x < SIZE.width - 1 && p.y < SIZE.height - 2;
+        if (inside) expect(next).toHaveLength(3);
+      }
+    }
+  });
+
+  it('outlines a group of tiles without the sides they share', () => {
+    const v: HexVertex = { x: 3, y: 3, corner: 'top' };
+    const outline = tilesOutline(hexVertexTiles(v), HEX);
+    expect(outline).toHaveLength(12); // 3 x 6 corners, less the 3 shared sides
+    expect(outline.map(corner)).not.toContain(corner(toPixel(v, HEX)));
+    expect(new Set(outline.map(corner)).size).toBe(12);
+    expect(tilesOutline([{ x: 2, y: 1 }], HEX).map(corner)).toEqual(tileCorners({ x: 2, y: 1 }, HEX).map(corner));
+    expect(tilesOutline([{ x: 0, y: 0 }, { x: 1, y: 0 }], SQUARE)).toHaveLength(6);
   });
 });
 

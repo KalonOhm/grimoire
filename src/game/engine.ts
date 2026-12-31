@@ -23,7 +23,7 @@ import { eventBus } from './events';
 import { unitHasKeyword, unitRegistry, initializeArmorClasses } from './registry';
 import { getReachableTiles, getBlockedTiles, findPath, extendPath, isLegalPath, walkPath, canEndMoveOn } from './movement';
 import { getUnitSize, getUnitTiles, getEnteredTiles, placeUnitOnMap, clearUnitFromMap, isUnitAdjacentToBuilding, unitDistance, buildingAtTile, titanOnBuilding } from './footprint';
-import { distance, gridOf, neighbors } from './grid';
+import { distance, gridOf, neighbors, samePosition } from './grid';
 import { calculateDamage, canRetaliate, getBestRetaliationWeapon, getBestWeaponForTarget, getAllValidTargetsInRange, weaponChoices } from './combat';
 import { updateVision } from './vision';
 
@@ -798,8 +798,8 @@ class GameEngine {
     if (!position) {
       preview.hoverPath = undefined;
     } else {
-      const onUnit = position.x === unit.position.x && position.y === unit.position.y;
-      const isReachable = preview.reachableTiles.some(t => t.x === position.x && t.y === position.y);
+      const onUnit = samePosition(position, unit.position);
+      const isReachable = preview.reachableTiles.some(t => samePosition(t, position));
       if (!onUnit && !isReachable) return;
       preview.hoverPath = extendPath(unit, preview.hoverPath ?? [], position, this.state) ?? undefined;
     }
@@ -823,7 +823,7 @@ class GameEngine {
 
     const drawn = this.state.movePreview?.hoverPath;
     const drawnEnd = drawn?.[drawn.length - 1];
-    const path = drawn && drawnEnd?.x === position.x && drawnEnd.y === position.y
+    const path = drawn && drawnEnd && samePosition(drawnEnd, position)
       ? drawn
       : findPath(unit, position, this.state);
     if (!path) return; // No valid path

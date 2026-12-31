@@ -6,17 +6,19 @@ import { getValidTargets } from './combat';
 import { gameEngine } from './engine';
 import { positionKey } from './grid';
 import { loadAllData } from './loader';
-import { findPath, getReachableTiles, isLegalPath } from './movement';
+import { getUnitTiles } from './footprint';
+import { extendPath, findPath, getPathCost, getReachableTiles, isLegalPath } from './movement';
 import { mapRegistry, terrainRegistry, unitRegistry } from './registry';
-import { MapData, PlayerId, Position, TerrainType, UnitDefinition } from './types';
+import { HexCorner, MapData, PlayerId, Position, TerrainType, UnitDefinition } from './types';
 
 for (const t of terrainData) terrainRegistry.register(t as unknown as TerrainType);
 for (const u of unitData) unitRegistry.register(u as unknown as UnitDefinition);
 
 const p = (x: number, y: number): Position => ({ x, y });
+const v = (x: number, y: number, corner: HexCorner): Position => ({ x, y, corner });
 const keys = (positions: Position[]) => positions.map(positionKey).sort();
 
-type Placement = [definitionId: string, owner: PlayerId, x: number, y: number];
+type Placement = [definitionId: string, owner: PlayerId, x: number, y: number, corner?: HexCorner];
 
 /** An open 9x9 map of plains */
 function hexMap(units: Placement[], extra: Partial<MapData> = {}): MapData {
@@ -28,7 +30,9 @@ function hexMap(units: Placement[], extra: Partial<MapData> = {}): MapData {
     gridType: 'hex',
     terrain: Array.from({ length: 9 }, () => Array(9).fill('plains')),
     buildings: [],
-    units: units.map(([definitionId, owner, x, y]) => ({ definitionId, owner, position: p(x, y) })),
+    units: units.map(([definitionId, owner, x, y, corner]) => ({
+      definitionId, owner, position: corner ? v(x, y, corner) : p(x, y),
+    })),
     ...extra,
   };
 }
@@ -36,7 +40,7 @@ function hexMap(units: Placement[], extra: Partial<MapData> = {}): MapData {
 function start(units: Placement[], extra: Partial<MapData> = {}) {
   gameEngine.initialize(hexMap(units, extra));
   const state = gameEngine.getState()!;
-  return { state, units: [...state.units.values()] };
+  return { state, units: [...state.units.values()], buildings: [...state.buildings.values()] };
 }
 
 beforeEach(() => {
@@ -136,16 +140,96 @@ describe('loading maps', () => {
     expect(mapRegistry.get('hex')?.gridType).toBe('hex');
   });
 
-  it('rejects unknown grid types, and Knights on hexes', async () => {
+  it('rejects unknown grid types, and corners missing or out of place', async () => {
     const good = hexMap([]);
     const { warnings } = await load(
       good,
       { ...good, id: 'typo', gridType: 'hexagon' },
-      { ...hexMap([['knight_questoris', 1, 2, 2]]), id: 'knights' }
+      { ...hexMap([['knight_questoris', 1, 2, 2]]), id: 'knights' },
+      { ...hexMap([['scout_squad', 1, 2, 2, 'top']]), id: 'scouts' },
+      { ...hexMap([['knight_questoris', 1, 2, 0, 'top']]), id: 'edge' },
+      { ...hexMap([['knight_questoris', 1, 2, 2, 'top']]), id: 'fine' }
     );
     expect(warnings).toEqual([
       'typo: unknown gridType "hexagon"',
-      "knights: knight_questoris can't be used on a hex map yet",
+      'knights: knight_questoris at (2,2) needs a corner, "top" or "bottom"',
+      "scouts: scout_squad at (2,2,top) can't have a corner",
+      'edge: unit knight_questoris at (2,0,top) goes off the map',
+      'edge: unit knight_questoris at (2,0,top) goes off the map',
     ]);
+  });
+});
+
+describe('three-hex units', () => {
+  const move = (unit: { instanceId: string }, path: Position[]) => {
+    gameEngine.selectUnit(unit.instanceId);
+    gameEngine.showMovePreview();
+    gameEngine.executeMove(path);
+  };
+
+  it('flip from pointing down to pointing up, keeping two hexes', () => {
+    const { state, units: [knight] } = start([['knight_questoris', 1, 4, 4, 'top'], ['scout_squad', 2, 8, 8]]);
+    expect(keys(getUnitTiles(knight))).toEqual(['3,3', '4,3', '4,4']);
+    // One step down-right: out of the top-left hex, into the one right of the lowest
+    move(knight, [v(4, 3, 'bottom')]);
+    expect(knight.position).toEqual(v(4, 3, 'bottom'));
+    expect(keys(getUnitTiles(knight))).toEqual(['4,3', '4,4', '5,4']);
+    const held = state.map.flat().filter(t => t.content.type === 'unit' && t.content.unitId === knight.instanceId);
+    expect(keys(held)).toEqual(['4,3', '4,4', '5,4']);
+  });
+
+  it('move one corner per point, each by a legal path', () => {
+    const { state, units: [knight] } = start([['knight_questoris', 1, 4, 4, 'top']]);
+    const reachable = getReachableTiles(knight, state);
+    expect(reachable.every(r => r.corner)).toBe(true);
+    expect(new Set(reachable.map(positionKey)).size).toBe(reachable.length);
+    // Corners 1, 2, 3 and 4 steps away on an open board: 3 + 6 + 9 + 12
+    expect(reachable).toHaveLength(30);
+    for (const to of reachable) {
+      expect(isLegalPath(knight, findPath(knight, to, state)!, state), positionKey(to)).toBe(true);
+    }
+    expect(findPath(knight, v(6, 4, 'top'), state)).toHaveLength(4); // 2 hexes to the side
+    expect(isLegalPath(knight, [v(5, 4, 'top')], state)).toBe(false); // not an edge away
+  });
+
+  it('follow the cursor from corner to corner', () => {
+    const { state, units: [knight] } = start([['knight_questoris', 1, 4, 4, 'top']]);
+    const path = [v(4, 3, 'bottom'), v(5, 4, 'top')];
+    expect(extendPath(knight, [path[0]], path[1], state)).toEqual(path);
+    expect(extendPath(knight, path, path[0], state)).toEqual([path[0]]);
+    // The same tile's other corner is a different place
+    expect(extendPath(knight, path, v(4, 4, 'bottom'), state)).not.toEqual([]);
+    expect(extendPath(knight, path, knight.position, state)).toEqual([]);
+  });
+
+  it('pay only for the hex they enter', () => {
+    const terrain = Array.from({ length: 9 }, () => Array(9).fill('plains'));
+    terrain[4][5] = 'lake'; // costs 2
+    const { state, units: [knight] } = start([['knight_questoris', 1, 4, 4, 'top']], { terrain });
+    expect(getPathCost(knight, [v(4, 3, 'bottom')], state)).toBe(2);
+    expect(getPathCost(knight, [v(4, 3, 'bottom'), v(5, 4, 'top')], state)).toBe(3); // keeps the lake
+    expect(getPathCost(knight, [v(3, 3, 'bottom')], state)).toBe(1);
+  });
+
+  it('trample enemies they step over, and crush buildings they step on', () => {
+    const { state, units: [knight, enemy], buildings: [city] } = start(
+      [['knight_questoris', 1, 4, 4, 'top'], ['predator_tank', 2, 5, 4], ['scout_squad', 2, 8, 8]],
+      { buildings: [{ buildingType: 'city', position: p(5, 2), owner: 2 }] });
+    // Over the enemy at (5,4), then off it again onto the city at (5,2)
+    const path = [v(4, 3, 'bottom'), v(5, 4, 'top'), v(5, 2, 'bottom')];
+    expect(isLegalPath(knight, path.slice(0, 2), state)).toBe(false); // can't stop on the enemy
+    move(knight, path);
+    expect(knight.position).toEqual(path[2]);
+    expect(enemy.currentHp).toBe(enemy.maxHp - Math.round(enemy.maxHp * 0.1));
+    expect(city.hp).toBe(city.maxHp - 2);
+    expect(knight.supply).toBe(60 - 3);
+  });
+
+  it('measure range from the nearest of their hexes', () => {
+    const { state, units: [knight] } = start([
+      ['knight_gallant', 1, 4, 4, 'top'], ['scout_squad', 2, 5, 4], ['scout_squad', 2, 2, 3], ['scout_squad', 2, 6, 4],
+    ]);
+    const sword = unitRegistry.get('knight_gallant')!.weapons.special!;
+    expect(keys(getValidTargets(knight, sword, knight.position, state).map(u => u.position))).toEqual(['2,3', '5,4']);
   });
 });

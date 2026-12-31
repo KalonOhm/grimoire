@@ -2,7 +2,7 @@
   "id": "hex_range",
   "name": "Hex Proving Grounds",
   "gridType": "hex",
-  "description": "Hex test map. Pointy-top hexes, odd rows shifted right. The armies face each other left and right across a shallow river with a bridge on the road and deeper river crossings either side of it. Each side has an HQ, a factory, a city and one of every unit except the Knights, which can't go on hexes yet. Two neutral cities on each bank are up for capture. Fog of war is off.",
+  "description": "Hex test map. Pointy-top hexes, odd rows shifted right. The armies face each other left and right across a shallow river with a bridge on the road and deeper river crossings either side of it. Each side has an HQ, a factory, a city and one of every unit. The two Knights start at the back and cover three hexes each, moving from corner to corner. Two neutral cities on each bank are up for capture. Fog of war is off.",
   "width": 15,
   "height": 9,
   "fogOfWar": false,
@@ -112,6 +112,42 @@
       "position": {
         "x": 10,
         "y": 7
+      }
+    },
+    {
+      "definitionId": "knight_questoris",
+      "owner": 1,
+      "position": {
+        "x": 2,
+        "y": 1,
+        "corner": "top"
+      }
+    },
+    {
+      "definitionId": "knight_questoris",
+      "owner": 2,
+      "position": {
+        "x": 11,
+        "y": 1,
+        "corner": "top"
+      }
+    },
+    {
+      "definitionId": "knight_gallant",
+      "owner": 1,
+      "position": {
+        "x": 1,
+        "y": 7,
+        "corner": "bottom"
+      }
+    },
+    {
+      "definitionId": "knight_gallant",
+      "owner": 2,
+      "position": {
+        "x": 12,
+        "y": 7,
+        "corner": "bottom"
       }
     }
   ],

@@ -33,12 +33,12 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] Add pointy-top hexes to `grid.ts`, odd rows offset. `Position {x, y}` stays offset (col, row) everywhere so `map[y][x]` and the map JSON format don't change; convert to cube coords only inside `grid.ts`
 - [x] Per-map `gridType: "square" | "hex"` (square if omitted) so square maps keep working for comparison. The shape and size live in `GameState.grid`, which every shape-dependent function takes
 - [x] The game rules on hexes (moves, fog, melee, spawns, repairs) are tested in `hex.test.ts`
-- The loader rejects Knights on hex maps until Phase 5 (a 2x2 block has no sensible hex shape)
+- The loader rejected Knights on hex maps until tri-hex units existed (Phase 5)
 
 ### Phase 4 - Hex board in SVG (React) - done
 - [x] Tiles as SVG `<polygon>`s (`tileCorners` in grid.ts, squares too); reachable / blocked / attack / spawn / titan-zone highlights, fog and the blocked X are drawn on top of each tile; selection and spawn outlines in a layer above all tiles; buildings are SVG triangles
 - [x] Unit tokens and menus stay HTML, positioned via `toPixel`; clicks and hovers come from the SVG tile polygons (SVG hit-testing)
-- [x] Hex vertices in grid.ts: `HexVertex` = tile + `top`/`bottom` corner (names each vertex once), `nearestHexVertex`, `hexVertexToPixel`, `hexVertexTiles` (the 3 hexes around it). Tested, but not used by the board until tri-hex units exist (Phase 5); square Knights still use `nearestVertex`
+- [x] Hex vertices in grid.ts: `HexVertex` = tile + `top`/`bottom` corner (names each vertex once), `hexVertexTiles` (the 3 hexes around it). Used by tri-hex units since Phase 5; `nearestVertex` and `toPixel` handle both shapes
 - [x] Highlights are diagonal stripes over the terrain (SVG `<pattern>`s in board space, so they run on across tiles; at 60° on hexes, square-on to two edges, 45° on squares; 3 lines 6px wide across each hex): pale for reachable, red for attack targets, yellow for spawn tiles, faint for the titan zone. A solid blue tint looked like water
 - [x] The planned path is a wide, slightly see-through pale arrow, from the unit through every step to the destination (`MoveArrow` in GameBoard.tsx). It replaces the white dots, which were hard to see on the pale stripes
 
@@ -46,7 +46,9 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] Split the old `titanic` bundle: `footprint` (`single` / `trihex`; `flower` comes with its first unit), `movement.type` (`titanic` → `titanic_walker`), `category` (Knights are now `vehicle`) and `keywords`. On square maps `trihex` is still the 2x2 block. Rules tested in `titanic.test.ts`
 - [x] `titanic` keyword: can't hide in forest/ruins, fully revealed if any covered hex is seen, crushes buildings, infantry/mounted/jump/hover pass through
 - [x] `strides` keyword (walkers): steps over units and tramples them
-- [ ] Tri-hex (Questoris/Gallant-class): occupies the 3 hexes around a vertex, moves vertex to vertex, each step leaves 1 hex, enters 1 and keeps 2, so the triangle flips between point-down and point-up. Keep the current movement points (Questoris 4, Gallant 5, about 2 hexes): they should feel chunky. The move arrow runs corner to corner and needs a smaller head for ~37px steps; the ghost triangle flips with the cursor
+- [x] Tri-hex (Questoris/Gallant-class): stands on a hex vertex and covers its 3 hexes. `Position` has an optional `corner` (`top` / `bottom`), and maps give one for these units. Each step follows an edge to the next vertex: leaves 1 hex, enters 1, keeps 2, so the triangle flips. Movement points unchanged (Questoris 4, Gallant 5, about 2 hexes): they should feel chunky
+- [x] Tri-hex on the board: token in the shape of its hexes, one outline around all three, a ghost that flips with the cursor, and a smaller corner-to-corner move arrow
+- [ ] Play-test tri-hex movement, then tune points (and decide whether square maps go)
 - [ ] Flower (Titan-class): centre hex + ring of 6, moves by centre hex, each step enters 3 new hexes and costs the worst of them; needs bigger maps
 - [ ] Strider (light walker): `single` footprint, `mech` movement, no titanic keyword
 - [ ] Bastion (super-heavy tank): `trihex`, `tread`, `titanic` but not `strides`. The rules are in and tested: enemy-held hexes and friendly vehicles block it, it passes friendly infantry (and they pass it), it crushes buildings and can be ambushed. Needs the unit itself
@@ -54,7 +56,7 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 
 ### Phase 6 - Hex test map & balance
 - [x] One small hex test map: Hex Proving Grounds (`hex_range.json`, 15x9) - armies left and right, mirrored across a river with a bridge, fog off
-- [ ] Add Knights to Hex Proving Grounds once tri-hex footprints exist (Phase 5)
+- [x] Add Knights to Hex Proving Grounds (one of each per side, at the back)
 - [ ] Balance pass: hex areas are ~50% larger than square diamonds at the same radius - trim movement points, ranges, vision (mountain +3 bonus especially)
 - [ ] Re-author The Crucible for hexes later, once the concept feels right (auto-converted maps look sheared)
 - [ ] Explore hex tactics: zone of control, flanking/support bonuses

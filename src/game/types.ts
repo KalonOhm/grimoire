@@ -12,11 +12,15 @@ export type UnitId = string;           // Unique instance ID assigned at creatio
 export type TileX = number;           // Grid coordinate X
 export type TileY = number;           // Grid coordinate Y
 
-// Position on the game grid
+// Position on the game grid: a tile, or with a corner, the point where three
+// hexes meet. Three-hex units stand on those (see "Hex vertices" in grid.ts)
 export interface Position {
   x: TileX;
   y: TileY;
+  corner?: HexCorner;
 }
+
+export type HexCorner = 'top' | 'bottom';
 
 // ============================================================================
 // MOVEMENT SYSTEM TYPES
@@ -161,8 +165,8 @@ export interface UnitDefinition {
   
   sprite: string;  // Sprite key for rendering
 
-  // Shape on the grid (default: single). On square maps a bigger unit's
-  // position is its top-left tile.
+  // Shape on the grid (default: single). A trihex unit's position is the corner
+  // its three hexes share; on square maps, the top-left tile of its 2x2 block.
   footprint?: Footprint;
   // Units that stride: % of max HP dealt to each enemy ground unit they step over
   trample_damage_pct?: number;

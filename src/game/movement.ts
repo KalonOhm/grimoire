@@ -2,7 +2,7 @@ import { Position, Unit, UnitDefinition, MovementType, GameState } from './types
 import { terrainRegistry, unitHasKeyword, unitRegistry } from './registry';
 import { getUnitSize, getUnitTiles, getFootprintTiles, getEnteredTiles, footprintInBounds, buildingAtTile } from './footprint';
 import { isUnitVisible } from './vision';
-import { neighbors, pathHeuristic, positionKey } from './grid';
+import { neighbors, pathHeuristic, positionKey, samePosition } from './grid';
 
 /** Fly, hover and jump units move over buildings, and over (or through) enemy ground units */
 export function isAerialMoveType(moveType: MovementType): boolean {
@@ -168,7 +168,8 @@ function canLand(unit: Unit, definition: UnitDefinition, pos: Position, gameStat
 // ============================================================================
 // PLANNING
 // ============================================================================
-// For units on several tiles, every position below is an anchor (top-left tile).
+// For units on several tiles, every position below is where the unit stands: a
+// hex vertex, or the top-left tile of its block on squares (see footprint.ts).
 
 type MoveSearch = Map<string, { pos: Position; cost: number }>;
 
@@ -287,7 +288,7 @@ export function getPathCost(unit: Unit, path: Position[], gameState: GameState):
   let cost = 0;
   let previous = unit.position;
   for (const pos of path) {
-    if (!neighbors(previous, grid).some(n => n.x === pos.x && n.y === pos.y)) return null;
+    if (!neighbors(previous, grid).some(n => samePosition(n, pos))) return null;
     const step = getStepCost(unit, definition, previous, pos, gameState, 'known');
     if (step === null) return null;
     cost += step;
@@ -313,9 +314,9 @@ export function isLegalPath(unit: Unit, path: Position[], gameState: GameState):
 export function extendPath(unit: Unit, path: Position[], to: Position, gameState: GameState): Position[] | null {
   const definition = unitRegistry.get(unit.definitionId);
   if (!definition) return null;
-  if (to.x === unit.position.x && to.y === unit.position.y) return [];
+  if (samePosition(to, unit.position)) return [];
 
-  const index = path.findIndex(p => p.x === to.x && p.y === to.y);
+  const index = path.findIndex(p => samePosition(p, to));
   if (index >= 0) return path.slice(0, index + 1);
 
   const spent = getPathCost(unit, path, gameState);

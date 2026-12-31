@@ -8,11 +8,15 @@ import { getAllValidTargetsInRange, getThreatTiles, getThreatenedTargets, weapon
 import { isUnitVisible } from '../game/vision';
 import { getReachableTiles } from '../game/movement';
 import { getUnitSize, getFootprintTiles, getUnitTiles, footprintCenter, unitCovers, isUnitAdjacentToBuilding } from '../game/footprint';
-import { PixelPoint, TILE_SIZE, boardPixelSize, nearestVertex, positionKey, tileCorners, toPixel } from '../game/grid';
+import { Grid, PixelPoint, TILE_SIZE, boardPixelSize, isHexVertex, nearestVertex, positionKey, samePosition, tileCorners, tilesOutline, toPixel } from '../game/grid';
 import './GameBoard.css';
 
 const PANEL_WIDTH = 120;
 const PANEL_OFFSET = 40;
+/** The action panel starts further out for units covering three hexes */
+const TRIHEX_PANEL_OFFSET = TILE_SIZE + 12;
+/** Gap between a three-hex token and the edges of its hexes */
+const TOKEN_INSET = 3.5;
 
 const TERRAIN_COLORS: Record<string, string> = {
   plains: '#4a7c3f',
@@ -91,6 +95,22 @@ function insetCorners(corners: PixelPoint[], center: PixelPoint, px: number): Pi
   return corners.map(p => ({ x: center.x + (p.x - center.x) * k, y: center.y + (p.y - center.y) * k }));
 }
 
+/** Outline of the three hexes a unit covers, slightly inset, or null if it isn't on a hex vertex */
+function trihexOutline(position: Position, grid: Grid, inset: number): PixelPoint[] | null {
+  if (!isHexVertex(position)) return null;
+  return insetCorners(tilesOutline(getFootprintTiles(position, 1), grid), toPixel(position, grid), inset);
+}
+
+/** How far above a unit's centre its token reaches */
+function tokenTop(unit: Unit, grid: Grid): number {
+  const outline = trihexOutline(unit.position, grid, TOKEN_INSET);
+  if (outline) {
+    return toPixel(unit.position, grid).y - Math.min(...outline.map(p => p.y));
+  }
+  const size = getUnitSize(unit);
+  return size > 1 ? (size * TILE_SIZE - 16) / 2 : 24;
+}
+
 /** The X on a tile the mover could reach but can't stop on (orange for an enemy unit) */
 function BlockedMark({ center, enemy }: { center: PixelPoint; enemy: boolean }) {
   const r = TILE_SIZE * 0.3;
@@ -103,15 +123,22 @@ function BlockedMark({ center, enemy }: { center: PixelPoint; enemy: boolean }) 
   );
 }
 
-/** How far from the unit's centre the move arrow starts, leaving its letter and HP readable */
-const ARROW_START = 34;
-const ARROW_HEAD_LENGTH = 28;
-const ARROW_HEAD_HALF_WIDTH = 20;
-/** How far the tip goes past the destination's centre, so the head sits in the middle of the tile */
-const ARROW_TIP_OVERSHOOT = 14;
+interface ArrowSize {
+  /** How far from the unit's centre the arrow starts, leaving its letter and HP readable */
+  start: number;
+  lineWidth: number;
+  headLength: number;
+  headHalfWidth: number;
+  /** How far the tip goes past the destination's centre, so the head sits in the middle of it */
+  overshoot: number;
+}
+
+const TILE_ARROW: ArrowSize = { start: 34, lineWidth: 14, headLength: 28, headHalfWidth: 20, overshoot: 14 };
+/** For steps between hex vertices, which are only 37px long */
+const VERTEX_ARROW: ArrowSize = { start: 20, lineWidth: 11, headLength: 20, headHalfWidth: 15, overshoot: 10 };
 
 /** The planned move: a line through the centre of every step, ending in an arrowhead */
-function MoveArrow({ points }: { points: PixelPoint[] }) {
+function MoveArrow({ points, size }: { points: PixelPoint[]; size: ArrowSize }) {
   /** `from` moved `px` pixels towards `to` (away from it if negative) */
   const towards = (from: PixelPoint, to: PixelPoint, px: number): PixelPoint => {
     const k = px / Math.hypot(to.x - from.x, to.y - from.y);
@@ -119,15 +146,15 @@ function MoveArrow({ points }: { points: PixelPoint[] }) {
   };
   const end = points[points.length - 1];
   const beforeEnd = points[points.length - 2];
-  const tip = towards(end, beforeEnd, -ARROW_TIP_OVERSHOOT);
-  const base = towards(tip, beforeEnd, ARROW_HEAD_LENGTH);
+  const tip = towards(end, beforeEnd, -size.overshoot);
+  const base = towards(tip, beforeEnd, size.headLength);
   // Half the width of the head, at right angles to the last step
   const side = {
-    x: ((tip.y - base.y) / ARROW_HEAD_LENGTH) * ARROW_HEAD_HALF_WIDTH,
-    y: (-(tip.x - base.x) / ARROW_HEAD_LENGTH) * ARROW_HEAD_HALF_WIDTH,
+    x: ((tip.y - base.y) / size.headLength) * size.headHalfWidth,
+    y: (-(tip.x - base.x) / size.headLength) * size.headHalfWidth,
   };
 
-  const line = svgPoints([towards(points[0], points[1], ARROW_START), ...points.slice(1, -1), base]);
+  const line = svgPoints([towards(points[0], points[1], size.start), ...points.slice(1, -1), base]);
   const head = svgPoints([
     tip,
     { x: base.x + side.x, y: base.y + side.y },
@@ -135,7 +162,7 @@ function MoveArrow({ points }: { points: PixelPoint[] }) {
   ]);
   return (
     <>
-      <polyline className="move-arrow-line" points={line} />
+      <polyline className="move-arrow-line" points={line} strokeWidth={size.lineWidth} />
       <polygon className="move-arrow-head" points={head} />
     </>
   );
@@ -213,11 +240,10 @@ function WeaponBadge({ unit, state }: { unit: Unit; state: GameState }) {
   if (weaponChoices(unit).length < 2) return null;
   const size = getUnitSize(unit);
   const center = footprintCenter(unit.position, size, state.grid);
-  const tokenHalf = size > 1 ? (size * TILE_SIZE - 16) / 2 : 24;
   return (
     <div
       className={`weapon-badge ${state.weaponChoice === 'auto' ? '' : 'weapon-badge-manual'}`}
-      style={{ left: center.x, top: center.y - tokenHalf - 4 }}
+      style={{ left: center.x, top: center.y - tokenTop(unit, state.grid) - 4 }}
     >
       {weaponChoiceLabel(unit, state.weaponChoice)}
       <span className="weapon-badge-key">Tab</span>
@@ -235,7 +261,7 @@ function selectedTitanic(s: GameState | null): Unit | null {
 export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: GameBoardProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   // Titanic units move by their centre vertex: track the tile corner nearest the
-  // cursor, stored as the anchor of the footprint centred on it (see nearestVertex)
+  // cursor, stored as the position of a unit centred on it (see nearestVertex)
   const [hoveredVertex, setHoveredVertex] = useState<Position | null>(null);
   const hoveredVertexRef = useRef<Position | null>(null);
 
@@ -353,7 +379,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
         if (selectedTitanic(freshState)) {
           destination = hoveredVertexRef.current ?? { x: -1, y: -1 };
         }
-        if (movePreview && movePreview.reachableTiles.some(t => t.x === destination.x && t.y === destination.y)) {
+        if (movePreview && movePreview.reachableTiles.some(t => samePosition(t, destination))) {
           gameEngine.selectMoveDestination(destination);
           gameEngine.executeMove();
         } else {
@@ -406,9 +432,9 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
       return;
     }
     const rect = e.currentTarget.getBoundingClientRect();
-    const v = nearestVertex({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+    const v = nearestVertex({ x: e.clientX - rect.left, y: e.clientY - rect.top }, s.grid);
     const prev = hoveredVertexRef.current;
-    if (prev && prev.x === v.x && prev.y === v.y) return;
+    if (prev && samePosition(prev, v)) return;
     hoveredVertexRef.current = v;
     setHoveredVertex(v);
     gameEngine.updateHoverPath(v);
@@ -469,10 +495,17 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
       for (const t of getFootprintTiles(r, movingSize)) titanZone.add(positionKey(t));
     }
   }
-  const ghostCenter = movingTitanic && hoveredVertex &&
-    state.movePreview?.reachableTiles.some(t => t.x === hoveredVertex.x && t.y === hoveredVertex.y)
-    ? footprintCenter(hoveredVertex, movingSize, state.grid)
+  // Where it would stand at the hovered vertex
+  const ghostAt = movingTitanic && hoveredVertex &&
+    state.movePreview?.reachableTiles.some(t => samePosition(t, hoveredVertex))
+    ? hoveredVertex
     : null;
+  const ghostOutline = ghostAt && trihexOutline(ghostAt, state.grid, 1.5);
+  const ghostCenter = ghostAt && !ghostOutline ? footprintCenter(ghostAt, movingSize, state.grid) : null;
+
+  // Three-hex units are outlined as one shape rather than tile by tile
+  const trihexUnits = [...state.units.values()].filter(u => isHexVertex(u.position) && isUnitVisible(u, state));
+  const trihexTiles = new Set(trihexUnits.flatMap(u => getUnitTiles(u).map(positionKey)));
 
   const isSpawnTile = (x: number, y: number) => {
     return state.buildPreview?.spawnTiles.some(t => t.x === x && t.y === y);
@@ -597,6 +630,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
           {/* Outlines go above every tile so neighbours can't cover them */}
           {state.map.flatMap((row, y) =>
             row.map((tile, x) => {
+              if (trihexTiles.has(positionKey(tile))) return null;
               let outline: string | null = null;
               if (isSelectedUnit(x, y) || isSelectedBuilding(x, y)) outline = 'tile-outline-selected';
               else if (isSpawnTile(x, y)) outline = 'tile-outline-spawn';
@@ -612,6 +646,20 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
               );
             })
           )}
+
+          {trihexUnits.map(unit => {
+            const [tile] = getUnitTiles(unit);
+            const outline = unit.instanceId === state.selectedUnitId ? 'tile-outline-selected'
+              : isAttackTarget(tile.x, tile.y) || threatTargets.has(positionKey(tile)) ? 'tile-outline-target'
+              : null;
+            return outline && (
+              <polygon
+                key={`outline-${unit.instanceId}`}
+                className={`tile-outline ${outline}`}
+                points={svgPoints(trihexOutline(unit.position, state.grid, 0.75)!)}
+              />
+            );
+          })}
 
           {Array.from(state.buildings.values()).map(building => (
             <BuildingMarker
@@ -645,21 +693,30 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
           const center = footprintCenter(unit.position, size, state.grid);
           const hpValue = Math.max(1, Math.round((unit.currentHp / unit.maxHp) * 10));
           const isCapturing = (unit as any).capturingBuildingId;
+          const shape = trihexOutline(unit.position, state.grid, TOKEN_INSET);
 
           return (
             <div
               key={unit.instanceId}
               data-unit-id={unit.instanceId}
-              className={`unit ${size > 1 ? 'unit-titanic' : ''} ${isSpent ? 'unit-spent' : ''} ${isCapturing ? 'unit-capturing' : ''}`}
+              className={`unit ${shape ? 'unit-trihex' : size > 1 ? 'unit-titanic' : ''} ${isSpent ? 'unit-spent' : ''} ${isCapturing ? 'unit-capturing' : ''}`}
               style={{
                 // Centre of the footprint (the centre vertex for a 2x2 unit)
                 left: center.x,
                 top: center.y,
-                ...(size > 1 ? { width: size * TILE_SIZE - 16, height: size * TILE_SIZE - 16 } : {}),
-                backgroundColor: colors.bg,
-                borderColor: colors.border,
+                ...(size > 1 && !shape ? { width: size * TILE_SIZE - 16, height: size * TILE_SIZE - 16 } : {}),
+                ...(shape ? {} : { backgroundColor: colors.bg, borderColor: colors.border }),
               }}
             >
+              {shape && (
+                <svg className="unit-shape">
+                  <polygon
+                    points={svgPoints(shape.map(p => ({ x: p.x - center.x, y: p.y - center.y })))}
+                    fill={colors.bg}
+                    stroke={colors.border}
+                  />
+                </svg>
+              )}
               <span className="unit-letter" style={{ color: colors.text }}>{letter}</span>
               <span className="unit-hp" style={{ color: colors.text }}>{hpValue}</span>
               {isCapturing && <span className="capture-indicator">⚑</span>}
@@ -671,12 +728,18 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
           const center = footprintCenter(r, movingSize, state.grid);
           return (
             <div
-              key={`vertex-${r.x}-${r.y}`}
-              className="titan-vertex"
+              key={`vertex-${positionKey(r)}`}
+              className={`titan-vertex ${isHexVertex(r) ? 'titan-vertex-hex' : ''}`}
               style={{ left: center.x, top: center.y }}
             />
           );
         })}
+
+        {ghostOutline && (
+          <svg className="trihex-ghost" width={boardSize.width} height={boardSize.height}>
+            <polygon points={svgPoints(ghostOutline)} />
+          </svg>
+        )}
 
         {ghostCenter && (
           <div
@@ -692,10 +755,11 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
 
         {selectedUnit && state.movePreview?.hoverPath && state.movePreview.hoverPath.length > 0 && (
           <svg className="move-arrow" width={boardSize.width} height={boardSize.height}>
-            {/* Titanic paths are anchor positions: draw through the centre vertices */}
+            {/* Titanic units move from centre vertex to centre vertex */}
             <MoveArrow
               points={[selectedUnit.position, ...state.movePreview.hoverPath]
                 .map(pos => footprintCenter(pos, movingSize, state.grid))}
+              size={isHexVertex(selectedUnit.position) ? VERTEX_ARROW : TILE_ARROW}
             />
           </svg>
         )}
@@ -754,12 +818,13 @@ function ActionPanel({
   const { x: unitScreenX, y: unitScreenY } = toPixel(unit.position, state.grid);
 
   const isRightSide = unitScreenX < boardWidth / 2;
+  const panelOffset = isHexVertex(unit.position) ? TRIHEX_PANEL_OFFSET : PANEL_OFFSET;
 
   let panelLeft: number;
   if (isRightSide) {
-    panelLeft = unitScreenX + PANEL_OFFSET;
+    panelLeft = unitScreenX + panelOffset;
   } else {
-    panelLeft = unitScreenX - PANEL_WIDTH - PANEL_OFFSET;
+    panelLeft = unitScreenX - PANEL_WIDTH - panelOffset;
   }
 
   const panelTop = Math.max(unitScreenY, 80);

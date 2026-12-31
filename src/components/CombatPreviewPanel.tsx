@@ -2,7 +2,7 @@ import { Position, GameState } from '../game/types';
 import { gameEngine } from '../game/engine';
 import { unitRegistry } from '../game/registry';
 import { getValidTargets, getBestWeaponForTarget } from '../game/combat';
-import { TILE_SIZE, toPixel } from '../game/grid';
+import { TILE_SIZE, isHexVertex, toPixel } from '../game/grid';
 import './CombatPreviewPanel.css';
 
 interface CombatPreviewPanelProps {
@@ -56,7 +56,8 @@ export function CombatPreviewPanel({ state, hoveredTile }: CombatPreviewPanelPro
       className="combat-preview-panel"
       style={{
         left: attackerCenter.x,
-        top: attackerCenter.y + TILE_SIZE / 2,
+        // Three-hex units reach further down from their centre
+        top: attackerCenter.y + (isHexVertex(attacker.position) ? TILE_SIZE * 1.2 : TILE_SIZE / 2),
       }}
     >
       <div className="combat-preview-row weapon-name">
