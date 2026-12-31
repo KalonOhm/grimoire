@@ -199,7 +199,8 @@ Agreed in planning. Done so far: the `grid.ts` extraction and its unit tests (Ro
 - **All grid-shape knowledge lives in `grid.ts`**: neighbours, distance, positions in range, pixel conversion, vertex snapping. Nothing else hard-codes `x ± 1` or Manhattan distance.
 - **Hexes only.** Square maps were kept for comparison during the switch, then removed with their code once hexes felt right (last version with squares: commit `1ce0b15`). The `Grid` in `GameState.grid` is just the board's width and height; distances and pixels don't need it.
 - **Balance impact:** at the same radius a hex area is ~50% larger than a square diamond (3N²+3N+1 vs 2N²+2N+1), diagonals stop being expensive, and units have 6 neighbours. Expect to trim movement points, ranges and vision. Surrounds, sweep and adjacency effects get stronger.
-- **Tactical hooks hexes make practical:** zone of control and flanking/support bonuses.
+- **Zone of control** (`getZoneCost`): +1 movement for each step from one hex next to an enemy straight to another. It slows slipping past a line without freezing anyone in place. Only visible enemies count, on the known and the real board alike, so costs never reveal hidden units or change mid-move. Titanic units neither feel nor have one, which keeps slipping past a giant possible.
+- **Flanking** (`getFlankingBonus`): +10% damage for each other friendly ground unit touching the target, up to +30%. Each unit counts once, so big targets simply have more room around them: swarming is how small units bring down giants.
 - Existing maps are re-authored rather than auto-converted (offset rows shear them).
 
 ### Unit Size Classes

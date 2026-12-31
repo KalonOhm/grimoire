@@ -73,6 +73,12 @@ export function CombatPreviewPanel({ state, hoveredTile }: CombatPreviewPanelPro
         <span className="combat-preview-label">Your Damage:</span>
         <span className="combat-preview-value">{preview.attackerDamage}</span>
       </div>
+      {preview.flankingBonus > 0 && (
+        <div className="combat-preview-row">
+          <span className="combat-preview-label">Flanking:</span>
+          <span className="combat-preview-value">+{preview.flankingBonus}%</span>
+        </div>
+      )}
       {preview.defenderRetaliation !== null ? (
         <div className={`combat-preview-row ${preview.poorTrade ? 'poor-trade' : ''}`}>
           <span className="combat-preview-label">Enemy Retaliation:</span>

@@ -6,7 +6,7 @@ import { gameEngine } from '../game/engine';
 import { eventBus } from '../game/events';
 import { getAllValidTargetsInRange, getThreatTiles, getThreatenedTargets, weaponChoices } from '../game/combat';
 import { isUnitVisible } from '../game/vision';
-import { getReachableTiles, planMoveEffects } from '../game/movement';
+import { getReachableTiles, getZoneCost, planMoveEffects } from '../game/movement';
 import { FLOWER_SIZE, getUnitSize, getFootprintTiles, nearestStand, getUnitTiles, unitCovers, isUnitAdjacentToBuilding } from '../game/footprint';
 import { PixelPoint, TILE_SIZE, boardPixelSize, isHexVertex, positionKey, samePosition, tileCorners, tilesOutline, toPixel } from '../game/grid';
 import './GameBoard.css';
@@ -547,6 +547,12 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
   const effects = selectedUnit && ghostAt && ghostPath.length > 0 && samePosition(ghostPath[ghostPath.length - 1], ghostAt)
     ? planMoveEffects(selectedUnit, ghostPath, state, 'known')
     : null;
+  // Steps on the drawn path that cost extra for slipping past enemies
+  const zoneSteps = selectedUnit
+    ? ghostPath
+      .map((to, i) => ({ to, cost: getZoneCost(selectedUnit, ghostPath[i - 1] ?? selectedUnit.position, to, state) }))
+      .filter(({ cost }) => cost > 0)
+    : [];
   const shovedTo = new Map(effects?.shoved.map(s => [s.unit.instanceId, s.to]));
   const trampled = new Map(effects?.trampled.map(t => [t.unit.instanceId, t]));
 
@@ -785,6 +791,12 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
             />
           </svg>
         )}
+
+        {zoneSteps.map(({ to, cost }) => (
+          <span key={`zone-${positionKey(to)}`} className="zone-cost" style={{ left: toPixel(to).x, top: toPixel(to).y }}>
+            +{cost}
+          </span>
+        ))}
 
         {effects && <MoveEffectMarks shovedTo={shovedTo} trampled={trampled} state={state} />}
 

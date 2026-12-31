@@ -60,14 +60,16 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] Shove preview: units in the way fade, with an amber arrow to a ghost where they'll land. Trampled enemies (by giants too) show the damage, or a red ✕ if it kills them. `planMoveEffects` works it out once for both the preview and the move, ignoring hidden enemies in the preview
 - [x] Every unit gets the dashed outline at its destination in the move preview, and the same stripes for its range. The corner diamonds for big units are gone
 
-### Phase 6 - Hex test map & balance
+### Phase 6 - Hex maps, balance & tactics - done
 - [x] One small hex test map: Proving Grounds (`hex_range.json`, 15x9) - armies left and right, mirrored across a river with a bridge, fog off
 - [x] Add Giants to Proving Grounds (one of each per side, at the back)
 - [x] Balance pass for movement, range and vision: Iron Sow 6 → 5, Old Cough 5 → 4, Thrown Anvil rockets 1-3 → 1-2, mountain vision +3 → +2. Armies start further apart, and `hex.test.ts` checks that nobody can attack on turn 1 on any map
 - [x] Skimmer made fast but fragile instead of a light Iron Sow: still moves 6, but 45 HP, range 1 and low damage, for 1,600
 - [ ] Balance pass for damage, HP and costs: needs real games
 - [x] The Crucible rebuilt for hexes (17x13): same idea (opposite corners, river pools, fog, neutral factories), now exactly the same for both sides when turned half way round. The square version is in git history (before this change)
-- [ ] Explore hex tactics: zone of control, flanking/support bonuses
+- [x] Zone of control: a step from one hex next to an enemy straight to another costs +1 movement (and supply), shown as an amber "+1" on the path. Walking up to an enemy and backing off are free. Jump, hover, flying and titanic units ignore it; aircraft, titanic and hidden units don't have one
+- [x] Flanking: attacks do +10% for each other friendly ground unit touching the target, up to +30%. Not for retaliation, not against aircraft. Shown in the combat preview
+- [ ] Play-test both rules; ideas if they need more: support for defenders standing together, a bonus for attacking from opposite sides
 
 ### Own identity - done
 - [x] Original setting, shared with the Godot vehicle game: weight can't be destroyed, only moved onto someone else. See WORLD.md

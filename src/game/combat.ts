@@ -7,7 +7,7 @@
 import { Unit, Weapon, WeaponChoice, WeaponSlot, CombatResult, Position, ArmorClass, GameState } from './types';
 import { unitRegistry, terrainRegistry } from './registry';
 import { isUnitVisible } from './vision';
-import { getUnitSize, getUnitTiles, footprintDistance, getFootprintTiles } from './footprint';
+import { getUnitSize, getUnitTiles, footprintDistance, getFootprintTiles, unitDistance } from './footprint';
 import { positionKey, positionsInRange } from './grid';
 
 /** A weapon is usable if it doesn't need ammo, or the unit has ammo left */
@@ -416,6 +416,21 @@ function getTerrainDefense(defender: Unit, gameState: GameState): number {
 // CORE DAMAGE CALCULATION
 // ============================================================================
 
+const FLANKING_BONUS_PER_UNIT = 10;
+const MAX_FLANKING_BONUS = 30;
+
+/**
+ * Extra damage in % for attacking a target that other friendly ground units are
+ * touching. Aircraft can't be flanked and don't help to flank.
+ */
+export function getFlankingBonus(attacker: Unit, defender: Unit, gameState: GameState): number {
+  const isAircraft = (unit: Unit) => unitRegistry.get(unit.definitionId)?.category === 'aircraft';
+  if (isAircraft(defender)) return 0;
+  const helpers = [...gameState.units.values()].filter(u =>
+    u.owner === attacker.owner && u.instanceId !== attacker.instanceId && !isAircraft(u) && unitDistance(u, defender) === 1);
+  return Math.min(MAX_FLANKING_BONUS, helpers.length * FLANKING_BONUS_PER_UNIT);
+}
+
 /**
  * Calculate damage using the Advance Wars formula:
  * 
@@ -436,7 +451,7 @@ export function calculateDamage(
   weapon: Weapon,
   fromPosition: Position,
   gameState: GameState,
-  _isRetaliation: boolean = false
+  isRetaliation: boolean = false
 ): number {
   const defenderDef = unitRegistry.get(defender.definitionId);
   if (!defenderDef) return 0;
@@ -460,7 +475,10 @@ export function calculateDamage(
   const defenseReduction = terrainDefense / 100;
   damage = damage * (1 - defenseReduction);
 
-  // Step 5: Floor to integer and enforce minimum
+  // Step 5: Flanking (rounded first: 100 x 1.1 is a hair over 110)
+  if (!isRetaliation) damage = Number((damage * (1 + getFlankingBonus(attacker, defender, gameState) / 100)).toFixed(6));
+
+  // Step 6: Floor to integer and enforce minimum
   const finalDamage = Math.floor(damage);
 
   // Minimum damage rule: at least 1 if any damage was calculated
@@ -564,7 +582,8 @@ export function resolveCombat(
         attacker,
         retaliationWeapon,
         defender.position,
-        gameState
+        gameState,
+        true
       );
 
       // Apply retaliation damage

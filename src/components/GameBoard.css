@@ -384,6 +384,19 @@
   stroke: #ffb347;
 }
 
+/* Extra movement for a step from one hex next to an enemy to another */
+.zone-cost {
+  position: absolute;
+  transform: translate(-50%, -30px);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #ffb347;
+  color: #14141f;
+  font: bold 12px Arial, sans-serif;
+  pointer-events: none;
+  z-index: 14;
+}
+
 .move-effect {
   position: absolute;
   width: 0;

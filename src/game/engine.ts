@@ -24,7 +24,7 @@ import { unitRegistry, initializeArmorClasses } from './registry';
 import { getReachableTiles, getBlockedTiles, findPath, extendPath, isLegalPath, walkPath, planMoveEffects, canEndMoveOn } from './movement';
 import { getUnitTiles, placeUnitOnMap, clearUnitFromMap, isUnitAdjacentToBuilding, unitDistance, titanOnBuilding } from './footprint';
 import { distance, gridOf, neighbors, samePosition } from './grid';
-import { calculateDamage, canRetaliate, getBestRetaliationWeapon, getBestWeaponForTarget, getAllValidTargetsInRange, weaponChoices } from './combat';
+import { calculateDamage, canRetaliate, getFlankingBonus, getBestRetaliationWeapon, getBestWeaponForTarget, getAllValidTargetsInRange, weaponChoices } from './combat';
 import { updateVision } from './vision';
 
 // ============================================================================
@@ -1656,6 +1656,7 @@ class GameEngine {
 
     return {
       attackerDamage,
+      flankingBonus: getFlankingBonus(attacker, defender, this.state),
       defenderRetaliation,
       poorTrade,
     };

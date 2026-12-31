@@ -423,6 +423,7 @@ export interface CombatResult {
 // Preview of combat without applying damage (for UI display)
 export interface CombatPreview {
   attackerDamage: number;      // Damage attacker will deal
+  flankingBonus: number;       // % added for other friendly units touching the target (already included)
   defenderRetaliation: number | null;  // Damage defender will retaliate, or null if no retaliation
   poorTrade: boolean;         // True if retaliation > attacker damage
 }

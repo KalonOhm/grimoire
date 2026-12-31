@@ -109,6 +109,31 @@ export function canEndMoveOn(terrainId: string, moveType: MovementType): boolean
 
 type Board = 'known' | 'real';
 
+/** Extra cost of a step from one hex next to an enemy straight to another */
+const ZONE_OF_CONTROL_COST = 1;
+
+/** Whether a tile touches an enemy ground unit the player can see, not counting titanic ones */
+function inEnemyZone(unit: Unit, pos: Position, gameState: GameState): boolean {
+  return neighbors(pos, gameState.grid).some(t => {
+    const { content } = gameState.map[t.y][t.x];
+    const other = content.type === 'unit' ? gameState.units.get(content.unitId) : undefined;
+    return !!other && other.owner !== unit.owner && isUnitVisible(other, gameState) &&
+      !unitHasKeyword(other, 'titanic') && unitRegistry.get(other.definitionId)?.category !== 'aircraft';
+  });
+}
+
+/**
+ * Zone of control: slipping along an enemy line costs extra. Moving up to an
+ * enemy, or straight back from one, doesn't. Aerial units go over it. Titanic
+ * units are too big to care, and small ones can always slip around their feet. Hidden enemies have no zone on either board, so the
+ * cost gives nothing away and a planned path always costs what it said.
+ */
+export function getZoneCost(unit: Unit, from: Position, to: Position, gameState: GameState): number {
+  const definition = unitRegistry.get(unit.definitionId);
+  if (!definition || isAerialMoveType(definition.movement.type) || unitHasKeyword(unit, 'titanic')) return 0;
+  return inEnemyZone(unit, from, gameState) && inEnemyZone(unit, to, gameState) ? ZONE_OF_CONTROL_COST : 0;
+}
+
 /** Cost of one step between neighbouring positions, or null if it isn't allowed */
 function getStepCost(
   unit: Unit,
@@ -143,7 +168,7 @@ function getStepCost(
     if (tileCost === null) return null;
     cost = Math.max(cost, tileCost);
   }
-  return cost;
+  return cost + getZoneCost(unit, from, to, gameState);
 }
 
 /**
@@ -357,9 +382,9 @@ export function getBlockedTiles(unit: Unit, gameState: GameState): Position[] {
     for (const pos of neighbors(from.pos, grid)) {
       const { content, terrainId } = gameState.map[pos.y][pos.x];
 
-      // Terrain cost only: what's standing there is the reason for the X
+      // As if the tile were free: what's standing there is the reason for the X
       const step = getMovementCost(terrainId, definition.movement.type);
-      if (step === null || from.cost + step > maxCost) continue;
+      if (step === null || from.cost + step + getZoneCost(unit, from.pos, pos, gameState) > maxCost) continue;
 
       const other = content.type === 'unit' ? gameState.units.get(content.unitId) : undefined;
       if (other && other !== unit && isUnitVisible(other, gameState)) {

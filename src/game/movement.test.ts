@@ -189,7 +189,7 @@ describe('submitted paths', () => {
       gameEngine.deselectUnit();
     }
     expect(isLegalPath(unit, [p(1, 0), p(2, 0), p(3, 0)], state)).toBe(true);
-    expect(getPathCost(unit, [p(1, 0), p(2, 0), p(3, 0)], state)).toBe(3);
+    expect(getPathCost(unit, [p(1, 0), p(2, 0), p(3, 0)], state)).toBe(4); // 1 extra for slipping past the enemy
   });
 
   it('does not move a unit twice', () => {
