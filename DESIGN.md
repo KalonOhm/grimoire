@@ -241,7 +241,7 @@ Implemented in Roadmap Phase 2 (`movement.ts`, tests in `movement.test.ts`).
 
 ### Rendering
 
-- **Stay with React; draw the hex board as SVG** (`<polygon>` tiles and overlays, SVG hit-testing for picking). Unit tokens, path dots and menus are positioned through `grid.ts`'s `toPixel`.
+- **Stay with React; draw the hex board as SVG** (`<polygon>` tiles and overlays, SVG hit-testing for picking). Unit tokens, the move arrow and menus are positioned through `grid.ts`'s `toPixel`.
 - **Phaser is deferred, not rejected.** It would bring camera pan/zoom, hex tilemaps from the Tiled editor, tweens/particles, sprite atlases, audio and gamepad input. It costs a React/canvas split (menus anchored to tiles need camera-aware positioning) and a rewrite of `GameBoard.tsx`'s rendering. Because the engine is renderer-agnostic and broadcasts through the EventBus, adding a Phaser board later only replaces the board component. If revisited, start with a throwaway proof of concept: Phaser 4's API differs from the Phaser 3 most tutorials cover.
 - The stale square `src/phaser/GameScene.ts` was removed rather than ported (it remains in git history).
 
@@ -274,7 +274,7 @@ These replace special cases or copied rules with one mechanism each:
 
 **Active (Current):** React-based rendering via `GameBoard.tsx`
 - All game rendering (terrain, units, buildings) uses React components
-- Tiles, highlights and buildings are SVG polygons; units, path dots and menus are HTML positioned with `toPixel`
+- Tiles, highlights, buildings and the move arrow are SVG (the arrow in its own layer above the units); units and menus are HTML positioned with `toPixel`
 - Game logic remains framework-agnostic in `src/game/`
 
 **Removed:** the unused Phaser 4 scene and dependency (Roadmap Phase 0); see "Planned Direction → Rendering"

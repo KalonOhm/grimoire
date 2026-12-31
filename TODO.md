@@ -37,10 +37,10 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 
 ### Phase 4 - Hex board in SVG (React) - done
 - [x] Tiles as SVG `<polygon>`s (`tileCorners` in grid.ts, squares too); reachable / blocked / attack / spawn / titan-zone highlights, fog and the blocked X are drawn on top of each tile; selection and spawn outlines in a layer above all tiles; buildings are SVG triangles
-- [x] Unit tokens, path dots and menus stay HTML, positioned via `toPixel`; clicks and hovers come from the SVG tile polygons (SVG hit-testing)
+- [x] Unit tokens and menus stay HTML, positioned via `toPixel`; clicks and hovers come from the SVG tile polygons (SVG hit-testing)
 - [x] Hex vertices in grid.ts: `HexVertex` = tile + `top`/`bottom` corner (names each vertex once), `nearestHexVertex`, `hexVertexToPixel`, `hexVertexTiles` (the 3 hexes around it). Tested, but not used by the board until tri-hex units exist (Phase 5); square Knights still use `nearestVertex`
 - [x] Highlights are diagonal stripes over the terrain (SVG `<pattern>`s in board space, so they run on across tiles; at 60° on hexes, square-on to two edges, 45° on squares; 3 lines 6px wide across each hex): pale for reachable, red for attack targets, yellow for spawn tiles, faint for the titan zone. A solid blue tint looked like water
-- [ ] The white path dots are a little harder to see on the pale stripes - maybe outline them or make the path a line
+- [x] The planned path is a wide, slightly see-through pale arrow, from the unit through every step to the destination (`MoveArrow` in GameBoard.tsx). It replaces the white dots, which were hard to see on the pale stripes
 
 ### Phase 5 - Size classes & footprints
 - [ ] Split today's `titanic` bundle: `footprint` (`single` / `trihex` / `flower`), `movement.type` (rename `titanic` → `titanic_walker`), `category`, and `keywords`

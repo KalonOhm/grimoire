@@ -103,6 +103,44 @@ function BlockedMark({ center, enemy }: { center: PixelPoint; enemy: boolean }) 
   );
 }
 
+/** How far from the unit's centre the move arrow starts, leaving its letter and HP readable */
+const ARROW_START = 34;
+const ARROW_HEAD_LENGTH = 28;
+const ARROW_HEAD_HALF_WIDTH = 20;
+/** How far the tip goes past the destination's centre, so the head sits in the middle of the tile */
+const ARROW_TIP_OVERSHOOT = 14;
+
+/** The planned move: a line through the centre of every step, ending in an arrowhead */
+function MoveArrow({ points }: { points: PixelPoint[] }) {
+  /** `from` moved `px` pixels towards `to` (away from it if negative) */
+  const towards = (from: PixelPoint, to: PixelPoint, px: number): PixelPoint => {
+    const k = px / Math.hypot(to.x - from.x, to.y - from.y);
+    return { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k };
+  };
+  const end = points[points.length - 1];
+  const beforeEnd = points[points.length - 2];
+  const tip = towards(end, beforeEnd, -ARROW_TIP_OVERSHOOT);
+  const base = towards(tip, beforeEnd, ARROW_HEAD_LENGTH);
+  // Half the width of the head, at right angles to the last step
+  const side = {
+    x: ((tip.y - base.y) / ARROW_HEAD_LENGTH) * ARROW_HEAD_HALF_WIDTH,
+    y: (-(tip.x - base.x) / ARROW_HEAD_LENGTH) * ARROW_HEAD_HALF_WIDTH,
+  };
+
+  const line = svgPoints([towards(points[0], points[1], ARROW_START), ...points.slice(1, -1), base]);
+  const head = svgPoints([
+    tip,
+    { x: base.x + side.x, y: base.y + side.y },
+    { x: base.x - side.x, y: base.y - side.y },
+  ]);
+  return (
+    <>
+      <polyline className="move-arrow-line" points={line} />
+      <polygon className="move-arrow-head" points={head} />
+    </>
+  );
+}
+
 /** Triangle sizes per building type: half-width and how far below the tile centre it sits */
 const BUILDING_SHAPES: Record<string, { size: number; drop: number }> = {
   hq: { size: 24, drop: 2 },
@@ -652,28 +690,15 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
           />
         )}
 
-        {state.movePreview?.hoverPath && state.movePreview.hoverPath.map((pos, idx) => {
-          // Titanic paths are anchor positions: draw at the centre vertex
-          const center = footprintCenter(pos, movingSize, state.grid);
-          return (
-            <div
-              key={`path-${idx}`}
-              className="hover-path-dot"
-              style={{
-                left: center.x,
-                top: center.y,
-                width: 12,
-                height: 12,
-                backgroundColor: 'rgba(255, 255, 255, 0.7)',
-                borderRadius: '50%',
-                position: 'absolute',
-                transform: 'translate(-50%, -50%)',
-                pointerEvents: 'none',
-                zIndex: 10,
-              }}
+        {selectedUnit && state.movePreview?.hoverPath && state.movePreview.hoverPath.length > 0 && (
+          <svg className="move-arrow" width={boardSize.width} height={boardSize.height}>
+            {/* Titanic paths are anchor positions: draw through the centre vertices */}
+            <MoveArrow
+              points={[selectedUnit.position, ...state.movePreview.hoverPath]
+                .map(pos => footprintCenter(pos, movingSize, state.grid))}
             />
-          );
-        })}
+          </svg>
+        )}
 
         {ambushAt && (
           <div className="ambush-notice" style={{ left: toPixel(ambushAt, state.grid).x, top: toPixel(ambushAt, state.grid).y }}>

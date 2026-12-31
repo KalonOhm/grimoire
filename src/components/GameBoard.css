@@ -321,6 +321,33 @@
   stroke-width: 2px;
 }
 
+/* The planned move. Above units (a path can pass through friends) and titan vertices.
+   Opacity is on the whole arrow, so the line and head don't show where they overlap */
+.move-arrow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0.65;
+  z-index: 13;
+}
+
+.move-arrow-line {
+  fill: none;
+  stroke: rgb(220, 235, 255); /* same tint as the reachable stripes */
+  stroke-width: 14;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.move-arrow-head {
+  fill: rgb(220, 235, 255);
+  stroke: rgb(220, 235, 255);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
 /* Shown for a moment where a hidden enemy stopped a move */
 .ambush-notice {
   position: absolute;
