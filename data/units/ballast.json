@@ -676,5 +676,83 @@
     "footprint": "trihex",
     "crush_damage": 2,
     "label": "Ba"
+  },
+  {
+    "id": "colossus",
+    "name": "Colossus",
+    "faction": "ballast",
+    "category": "vehicle",
+    "keywords": [
+      "titanic",
+      "strides",
+      "shoves"
+    ],
+    "cost": 32000,
+    "roster": {
+      "model_count": 1,
+      "hp_per_model": 400
+    },
+    "combat_model": "stepped",
+    "damaged_threshold": 40,
+    "damaged_effects": {
+      "damage_multiplier": 0.5,
+      "movement_modifier": -1
+    },
+    "armor": "heavy_vehicle",
+    "movement": {
+      "points": 2,
+      "type": "titanic_walker"
+    },
+    "vision": 3,
+    "supply": 40,
+    "ammo": 5,
+    "can_capture": false,
+    "transport_tags_allowed": [],
+    "weapons": {
+      "auxiliary": {
+        "name": "Footfall",
+        "uses_ammo": false,
+        "min_range": 1,
+        "max_range": 1,
+        "fire_after_move": true,
+        "range_penalty_multiplier": 1.0,
+        "sweep": true,
+        "damage_vs_armor": {
+          "light_infantry": 55,
+          "heavy_infantry": 45,
+          "super_heavy_infantry": 35,
+          "mounted": 45,
+          "light_vehicle": 40,
+          "medium_vehicle": 30,
+          "heavy_vehicle": 20,
+          "fortification": 15,
+          "aircraft": -1
+        }
+      },
+      "special": {
+        "name": "Plummet Gun",
+        "uses_ammo": true,
+        "min_range": 3,
+        "max_range": 6,
+        "fire_after_move": true,
+        "range_penalty_multiplier": 1.0,
+        "damage_vs_armor": {
+          "light_infantry": 85,
+          "heavy_infantry": 80,
+          "super_heavy_infantry": 75,
+          "mounted": 80,
+          "light_vehicle": 90,
+          "medium_vehicle": 85,
+          "heavy_vehicle": 75,
+          "fortification": 60,
+          "aircraft": -1
+        }
+      }
+    },
+    "sprite": "colossus",
+    "footprint": "flower",
+    "trample_damage_pct": 25,
+    "crush_damage": 5,
+    "label": "COL"
   }
 ]

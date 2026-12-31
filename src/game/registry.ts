@@ -35,8 +35,8 @@ export function unitHasKeyword(unit: Unit, keyword: UnitKeyword): boolean {
 }
 
 const UNIT_CATEGORIES: UnitCategory[] = ['infantry', 'mounted', 'vehicle', 'monster', 'aircraft'];
-const UNIT_KEYWORDS: UnitKeyword[] = ['titanic', 'strides'];
-const FOOTPRINTS: Footprint[] = ['single', 'trihex'];
+const UNIT_KEYWORDS: UnitKeyword[] = ['titanic', 'strides', 'shoves'];
+const FOOTPRINTS: Footprint[] = ['single', 'trihex', 'flower'];
 
 export const ARMOR_CLASSES: ArmorClass[] = [
   'light_infantry',

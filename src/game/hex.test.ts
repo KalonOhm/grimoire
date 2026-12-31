@@ -1,11 +1,12 @@
 // The game rules on a hex map. The grid itself is tested in grid.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import hexRange from '../../data/maps/hex_range.json';
+import weighingGround from '../../data/maps/weighing_ground.json';
 import terrainData from '../../data/terrain/terrain.json';
 import unitData from '../../data/units/ballast.json';
 import { getValidTargets } from './combat';
 import { gameEngine } from './engine';
-import { positionKey } from './grid';
+import { distance, hexesAround, inBounds, positionKey } from './grid';
 import { loadAllData } from './loader';
 import { getUnitTiles } from './footprint';
 import { extendPath, findPath, getPathCost, getReachableTiles, isLegalPath } from './movement';
@@ -43,6 +44,12 @@ function start(units: Placement[], extra: Partial<MapData> = {}) {
   const state = gameEngine.getState()!;
   return { state, units: [...state.units.values()], buildings: [...state.buildings.values()] };
 }
+
+const move = (unit: { instanceId: string }, path: Position[]) => {
+  gameEngine.selectUnit(unit.instanceId);
+  gameEngine.showMovePreview();
+  gameEngine.executeMove(path);
+};
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -141,6 +148,15 @@ describe('loading maps', () => {
     expect(mapRegistry.get('hex')?.gridType).toBe('hex');
   });
 
+  it('accepts the hex maps in the game', async () => {
+    expect((await load(hexRange, weighingGround)).warnings).toEqual([]);
+  });
+
+  it('keeps the Colossus off square maps', async () => {
+    const square = { ...hexMap([['colossus', 1, 4, 4]]), id: 'square', gridType: 'square' };
+    expect((await load(square, hexMap([]))).warnings).toEqual(['square: colossus can only be used on hex maps']);
+  });
+
   it('rejects unknown grid types, and corners missing or out of place', async () => {
     const good = hexMap([]);
     const { warnings } = await load(
@@ -162,12 +178,6 @@ describe('loading maps', () => {
 });
 
 describe('three-hex units', () => {
-  const move = (unit: { instanceId: string }, path: Position[]) => {
-    gameEngine.selectUnit(unit.instanceId);
-    gameEngine.showMovePreview();
-    gameEngine.executeMove(path);
-  };
-
   it('flip from pointing down to pointing up, keeping two hexes', () => {
     const { state, units: [giant] } = start([['tollman', 1, 4, 4, 'top'], ['featherweight_squad', 2, 8, 8]]);
     expect(keys(getUnitTiles(giant))).toEqual(['3,3', '4,3', '4,4']);
@@ -235,10 +245,10 @@ describe('three-hex units', () => {
   });
 });
 
-describe('Hex Proving Grounds', () => {
+describe.each([hexRange, weighingGround])('the map $name', mapFile => {
   /** Everywhere a unit could get to over many turns, with the board to itself */
   function roam(definitionId: string) {
-    const map = hexRange as unknown as MapData;
+    const map = mapFile as unknown as MapData;
     gameEngine.initialize({ ...map, units: map.units.filter(u => u.definitionId === definitionId && u.owner === 1) });
     const state = gameEngine.getState()!;
     const [unit] = state.units.values();
@@ -250,18 +260,18 @@ describe('Hex Proving Grounds', () => {
   }
 
   it('lets every unit cross the river', () => {
-    for (const id of new Set(hexRange.units.map(u => u.definitionId))) {
-      expect(roam(id).some(pos => pos.x >= 10), id).toBe(true);
+    for (const id of new Set(mapFile.units.map(u => u.definitionId))) {
+      expect(roam(id).some(pos => pos.x >= mapFile.width * 0.65), id).toBe(true);
     }
   });
 
   it('is the same for both sides', () => {
-    const mirror = ({ x, y, ...rest }: Position) => positionKey({ x: hexRange.width - 1 - (y % 2) - x, y, ...rest });
-    for (const row of hexRange.terrain.keys()) {
-      const last = hexRange.width - 1 - (row % 2);
-      for (let x = 0; x <= last; x++) expect(hexRange.terrain[row][x]).toBe(hexRange.terrain[row][last - x]);
+    const mirror = ({ x, y, ...rest }: Position) => positionKey({ x: mapFile.width - 1 - (y % 2) - x, y, ...rest });
+    for (const row of mapFile.terrain.keys()) {
+      const last = mapFile.width - 1 - (row % 2);
+      for (let x = 0; x <= last; x++) expect(mapFile.terrain[row][x]).toBe(mapFile.terrain[row][last - x]);
     }
-    const side = (owner: number, at: (pos: Position) => string) => (hexRange.units as MapData['units'])
+    const side = (owner: number, at: (pos: Position) => string) => (mapFile.units as MapData['units'])
       .filter(u => u.owner === owner).map(u => `${u.definitionId} ${at(u.position)}`).sort();
     expect(side(2, positionKey)).toEqual(side(1, mirror));
   });
@@ -275,5 +285,79 @@ describe('the Strider', () => {
     const { state, units: [strider, tank] } = start([['strider', 1, 4, 4], ['iron_sow', 1, 4, 5]], { terrain });
     expect(getPathCost(strider, [p(5, 4), p(6, 4)], state)).toBe(3);
     expect(getPathCost(tank, [p(5, 4)], state)).toBeNull();
+  });
+});
+
+describe('the Colossus', () => {
+  const at = (x: number, y: number) => keys([p(x, y), ...hexesAround(p(x, y))]);
+
+  it('covers a hex and the six around it, on odd and even rows', () => {
+    for (const y of [3, 4]) {
+      const { state, units: [colossus] } = start([['colossus', 1, 4, y]]);
+      expect(keys(getUnitTiles(colossus))).toEqual(at(4, y));
+      const held = state.map.flat().filter(t => t.content.type === 'unit');
+      expect(keys(held)).toEqual(at(4, y));
+    }
+  });
+
+  it('moves two hexes by its centre, staying on the board', () => {
+    const { state, units: [colossus] } = start([['colossus', 1, 4, 4]]);
+    expect(getReachableTiles(colossus, state)).toHaveLength(18); // rings of 6 and 12
+    const corner = start([['colossus', 1, 1, 1]]);
+    for (const pos of getReachableTiles(corner.units[0], corner.state)) {
+      expect(hexesAround(pos).every(t => inBounds(t, corner.state.grid)), positionKey(pos)).toBe(true);
+    }
+  });
+
+  it('pays for the worst of the three hexes it enters', () => {
+    const terrain = Array.from({ length: 9 }, () => Array(9).fill('plains'));
+    terrain[4][6] = 'lake'; // costs 2
+    terrain[4][2] = 'impassable';
+    const { state, units: [colossus] } = start([['colossus', 1, 4, 4]], { terrain });
+    expect(getPathCost(colossus, [p(5, 4)], state)).toBe(2);
+    expect(getPathCost(colossus, [p(4, 3)], state)).toBe(1);
+    expect(getPathCost(colossus, [p(3, 4)], state)).toBeNull();
+  });
+
+  it('shoves small units out from under it, hurting only enemies', () => {
+    const { state, units: [colossus, enemy, friend] } = start(
+      [['colossus', 1, 2, 4], ['iron_sow', 2, 4, 4], ['plumbliner_squad', 1, 4, 5], ['featherweight_squad', 2, 8, 8]]);
+    enemy.capturingBuildingId = 'somewhere';
+    expect(getReachableTiles(colossus, state)).toContainEqual(p(4, 4));
+    move(colossus, [p(3, 4), p(4, 4)]);
+    expect(colossus.position).toEqual(p(4, 4));
+    expect(enemy.currentHp).toBe(enemy.maxHp * 0.75);
+    expect(enemy.capturingBuildingId).toBeNull();
+    expect(friend.currentHp).toBe(friend.maxHp);
+    // Everyone stands on their own tiles, and the map agrees
+    const all = [...state.units.values()].flatMap(u => getUnitTiles(u).map(t => [positionKey(t), u.instanceId]));
+    expect(new Set(all.map(([key]) => key)).size).toBe(all.length);
+    for (const [key, id] of all) {
+      const [x, y] = key.split(',').map(Number);
+      expect(state.map[y][x].content).toEqual({ type: 'unit', unitId: id });
+    }
+    expect(distance(friend.position, p(4, 5), state.grid)).toBeLessThanOrEqual(2);
+  });
+
+  it("can't stop on other big units", () => {
+    const { state, units: [colossus] } = start([['colossus', 1, 2, 4], ['tollman', 1, 5, 4, 'top']]);
+    expect(getReachableTiles(colossus, state)).not.toContainEqual(p(4, 4));
+  });
+
+  it('crushes every building it steps on, once', () => {
+    const { units: [colossus], buildings: [city] } = start([['colossus', 1, 2, 4], ['featherweight_squad', 2, 8, 8]],
+      { buildings: [{ buildingType: 'city', position: p(4, 4), owner: 2 }] });
+    move(colossus, [p(3, 4), p(4, 4)]);
+    expect(colossus.position).toEqual(p(4, 4));
+    expect(city.hp).toBe(city.maxHp - 5);
+  });
+
+  it('measures range from its edge, leaving a gap its gun cannot cover', () => {
+    const { state, units: [colossus] } = start(
+      [['colossus', 1, 2, 4], ['iron_sow', 2, 4, 4], ['iron_sow', 2, 5, 4], ['iron_sow', 2, 6, 4]]);
+    const { auxiliary, special } = unitRegistry.get('colossus')!.weapons;
+    const hit = (w: typeof auxiliary) => keys(getValidTargets(colossus, w, colossus.position, state).map(u => u.position));
+    expect(hit(auxiliary)).toEqual(['4,4']);
+    expect(hit(special!)).toEqual(['6,4']);
   });
 });

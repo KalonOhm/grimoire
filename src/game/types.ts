@@ -74,12 +74,15 @@ export type UnitCategory = 'infantry' | 'mounted' | 'vehicle' | 'monster' | 'air
 //   Crosses, stops on and crushes buildings. Infantry, mounted, jump/hover and
 //   aircraft can pass through it; vehicles and monsters can't.
 // - strides: steps over any unit, trampling enemy ground units. Never ambushed.
-export type UnitKeyword = 'titanic' | 'strides';
+// - shoves: can stop on single-tile units of either side, which are pushed out to
+//   the nearest free tile
+export type UnitKeyword = 'titanic' | 'strides' | 'shoves';
 
 // The tiles a unit covers (see footprint.ts)
 // - single: one tile
 // - trihex: the 3 hexes around a corner. Square maps use a 2x2 block instead
-export type Footprint = 'single' | 'trihex';
+// - flower: a hex and the 6 around it. Hex maps only
+export type Footprint = 'single' | 'trihex' | 'flower';
 
 // Combat model determines how damage affects unit effectiveness
 // - 'linear': Effectiveness scales with HP fraction (infantry squads)
@@ -167,6 +170,7 @@ export interface UnitDefinition {
 
   // Shape on the grid (default: single). A trihex unit's position is the corner
   // its three hexes share; on square maps, the top-left tile of its 2x2 block.
+  // A flower unit's position is its centre hex.
   footprint?: Footprint;
   // Units that stride: % of max HP dealt to each enemy ground unit they step over
   trample_damage_pct?: number;

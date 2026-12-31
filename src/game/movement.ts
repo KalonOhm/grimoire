@@ -149,7 +149,7 @@ function getStepCost(
 /**
  * Whether a unit could finish its move at pos: every tile it would cover is
  * free of other units and terrain it can stop on. Only titanic units can stop
- * on buildings.
+ * on buildings, and units that shove don't mind single-tile units in the way.
  */
 function canLand(unit: Unit, definition: UnitDefinition, pos: Position, gameState: GameState, board: Board): boolean {
   const size = getUnitSize(unit);
@@ -158,7 +158,8 @@ function canLand(unit: Unit, definition: UnitDefinition, pos: Position, gameStat
     const { content, terrainId } = gameState.map[t.y][t.x];
     if (content.type === 'unit' && content.unitId !== unit.instanceId) {
       const other = gameState.units.get(content.unitId);
-      if (other && (board === 'real' || isUnitVisible(other, gameState))) return false;
+      const inTheWay = other && !(unitHasKeyword(unit, 'shoves') && getUnitSize(other) === 1);
+      if (inTheWay && (board === 'real' || isUnitVisible(other, gameState))) return false;
     }
     if (!unitHasKeyword(unit, 'titanic') && buildingAtTile(gameState, t.x, t.y)) return false;
     return canEndMoveOn(terrainId, definition.movement.type);

@@ -51,10 +51,13 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] Play-test tri-hex movement: 4-5 points feels good. They look slow but cover ground like infantry
 - [ ] Decide whether square maps go
 - Map rule: three-hex units always span two rows, so bridges and gaps meant for the Bastion must be 2 hexes wide (`hex.test.ts` checks every unit on Hex Proving Grounds can cross its river)
-- [ ] Flower (Titan-class): centre hex + ring of 6, moves by centre hex, each step enters 3 new hexes and costs the worst of them; needs bigger maps
+- [x] Flower: centre hex + ring of 6, moves by centre hex, each step enters 3 new hexes and costs the worst of them. Hex maps only
 - [x] Strider (light walker): `single` footprint, `mech` movement, no titanic keyword. Crosses rivers and mountains; its Arc Lance (1-2) is for hunting vehicles. Can be built in factories
 - [x] Bastion (super-heavy tank): `trihex`, `tread`, `titanic` but not `strides`. The rules are in and tested: enemy-held hexes and friendly vehicles block it, it passes friendly infantry (and they pass it), it crushes buildings and can be ambushed. A mobile fortress: its Breaker Cannon (2-5) can't fire after moving
-- [ ] Colossus: one test flower unit
+- [x] Colossus: 2 movement, 400 HP, Plummet Gun (3-6, so it can't hit what is at its feet), sweeping Footfall
+- [x] `shoves` keyword (Colossus): can stop on single-tile units of either side, which are pushed to the nearest free tile. Enemies also take trample damage. Without it, one squad could block the biggest unit in the game. Other big units still block it
+- [x] The Weighing Ground (`weighing_ground.json`, 19x13): a bigger mirrored hex map with a Colossus per side
+- [ ] Show in the move preview which units would be shoved, and where to
 
 ### Phase 6 - Hex test map & balance
 - [x] One small hex test map: Hex Proving Grounds (`hex_range.json`, 15x9) - armies left and right, mirrored across a river with a bridge, fog off
@@ -69,6 +72,14 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [ ] Check that "Grave Tonnage" isn't taken before publishing anything
 - [ ] Decide names for the jeep and the Skimmer (ideas in WORLD.md), then use them in both games
 - [ ] Second faction: the Unmoored (anti-gravity), with the Skimmer and the titanic hover vehicle. First units to use `hover`
+
+### Explore: more factions (not now)
+The Ballast and the Unmoored are a start, not the limit. Aim for room for several factions, plus variants of each.
+- [ ] Brainstorm 2-4 more factions, each with its own answer to "who carries the weight?" (starting points in WORLD.md)
+- [ ] Separate factions by how they *move*. In the Godot sandbox that is the physics itself (tires, hover pads, ...); here it is movement types, footprints and keywords. Prototype a feel in the sandbox first, then translate it
+- [ ] Sub-factions: share most units, but differ in a few stats, one or two special units and a power (as Advance Wars and Wargroove commanders do)
+- [ ] Data for it: units list the factions that can field them, and a sub-faction is a small file of stat changes and powers on top of its parent → goes with production tags
+- [ ] Maps and the menu need a faction choice per player (today both sides field the same roster)
 - [ ] Visual identity: tokens are still letters on coloured shapes
 - New units get original names and designs from the start
 

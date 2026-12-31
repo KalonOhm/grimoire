@@ -5,18 +5,24 @@
 // A trihex unit's position is a hex vertex, and it covers the three hexes there.
 // On square maps it covers a 2x2 block (size 2) instead, with the anchor at its
 // top-left. Its "centre vertex" is the corner shared by those four tiles.
+// A flower unit's position is a hex, and it covers that and the 6 around it.
 // This file is only about shape: rules for big units hang off their keywords.
 
 import { Footprint, GameState, Position, Unit, Building } from './types';
 import { unitHasKeyword, unitRegistry } from './registry';
-import { Grid, PixelPoint, distance, hexVertexTiles, inBounds, isHexVertex, positionKey, toPixel } from './grid';
+import { Grid, PixelPoint, distance, fromPixel, hexVertexTiles, hexesAround, inBounds, isHexVertex, nearestVertex, positionKey, toPixel } from './grid';
 
-/** Width in tiles of the block a footprint covers on a square map */
+/** The size of a flower footprint (7 hexes) */
+export const FLOWER_SIZE = 3;
+
+const FOOTPRINT_SIZES: Record<Footprint, number> = { single: 1, trihex: 2, flower: FLOWER_SIZE };
+
+/** A footprint's size: how many tiles it is across at its widest */
 export function footprintSize(footprint: Footprint = 'single'): number {
-  return footprint === 'single' ? 1 : 2;
+  return FOOTPRINT_SIZES[footprint];
 }
 
-/** Footprint size of a unit: 1 for single-tile units, 2 for bigger ones (2x2, or 3 hexes) */
+/** Footprint size of a unit: 1 for single-tile units, 2 for 3 hexes (or 2x2), 3 for a flower */
 export function getUnitSize(unit: Unit): number {
   return footprintSize(unitRegistry.get(unit.definitionId)?.footprint);
 }
@@ -33,6 +39,7 @@ function footprintOffsets(size: number): Position[] {
 /** Every tile covered by a footprint anchored at pos */
 export function getFootprintTiles(pos: Position, size: number): Position[] {
   if (isHexVertex(pos)) return hexVertexTiles(pos);
+  if (size === FLOWER_SIZE) return [{ x: pos.x, y: pos.y }, ...hexesAround(pos)];
   return footprintOffsets(size).map(o => ({ x: pos.x + o.x, y: pos.y + o.y }));
 }
 
@@ -42,6 +49,12 @@ export function getUnitTiles(unit: Unit): Position[] {
 
 export function unitCovers(unit: Unit, x: number, y: number): boolean {
   return getUnitTiles(unit).some(t => t.x === x && t.y === y);
+}
+
+/** Where a unit of this size would stand if centred as near as possible to a pixel (may be off the board) */
+export function nearestStand(point: PixelPoint, size: number, grid: Grid): Position {
+  // Only 3 hexes and 2x2 blocks have a corner at their centre
+  return size === 2 ? nearestVertex(point, grid) : fromPixel(point, grid);
 }
 
 /** The tiles a footprint newly covers when it moves one step */

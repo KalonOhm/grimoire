@@ -308,19 +308,27 @@
   height: 8px;
 }
 
-/* Three-hex units: the token is the shape of its hexes, around the shared corner */
-.unit-trihex {
+/* Units on several hexes: the token is the shape of its hexes */
+.unit-hexes {
   border: none;
   z-index: 11;
 }
 
-.unit-trihex .unit-letter {
+.unit-hexes .unit-letter {
   font-size: 22px;
 }
 
-.unit-trihex .unit-letter,
-.unit-trihex .unit-hp {
+.unit-hexes .unit-letter,
+.unit-hexes .unit-hp {
   position: relative; /* above the shape */
+}
+
+.unit-flower .unit-letter {
+  font-size: 34px;
+}
+
+.unit-flower .unit-hp {
+  font-size: 16px;
 }
 
 .unit-shape {
@@ -337,7 +345,7 @@
   stroke-linejoin: round;
 }
 
-.trihex-ghost {
+.hexes-ghost {
   position: absolute;
   top: 0;
   left: 0;
@@ -346,7 +354,7 @@
   z-index: 12;
 }
 
-.trihex-ghost polygon {
+.hexes-ghost polygon {
   fill: rgba(68, 136, 255, 0.25);
   stroke: rgba(255, 255, 255, 0.9);
   stroke-width: 3;

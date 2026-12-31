@@ -204,7 +204,7 @@ Agreed in planning. Done so far: the `grid.ts` extraction and its unit tests (Ro
 
 ### Unit Size Classes
 
-`titanic` used to be one word doing three jobs: category (blocking), movement type (terrain costs) and footprint (2x2). It is now split into separate fields (done, except for `flower`; on square maps `trihex` is a 2x2 block):
+`titanic` used to be one word doing three jobs: category (blocking), movement type (terrain costs) and footprint (2x2). It is now split into separate fields (done; on square maps `trihex` is a 2x2 block, and `flower` isn't allowed):
 
 | Field | Values | Controls |
 |---|---|---|
@@ -217,6 +217,7 @@ Agreed in planning. Done so far: the `grid.ts` extraction and its unit tests (Ro
 - **`strides` keyword** (walkers only): steps over units and tramples them.
 - **Tri-hex**: the 3 hexes around a shared vertex. Its position is that vertex: a `Position` with a `corner` (`top` or `bottom` of the named tile). `neighbors`, `toPixel` and `getFootprintTiles` understand corners, so path search, range, fog, trampling and crushing need no special cases. Moves vertex to vertex (the hex version of today's centre-vertex movement). Each step leaves 1 hex, enters 1 and keeps 2, so the triangle flips between point-down and point-up. A step is only about half a hex, and movement points are deliberately not raised to make up for it: these units should feel chunky.
 - **Flower**: centre hex plus its ring of 6. Moves by the centre hex. Each step enters 3 new hexes and costs the worst of them. Needs larger maps.
+- **`shoves` keyword** (Colossus): may stop on single-tile units, pushing them to the nearest free tile. A unit this wide would otherwise be stopped by anyone standing in the way.
 - Range (nearest covered hex), terrain defence (worst covered hex) and fog reveal (any covered hex) already work for any shape that is a list of hexes.
 
 | Example unit | Footprint | Movement | Keywords |
@@ -224,7 +225,7 @@ Agreed in planning. Done so far: the `grid.ts` extraction and its unit tests (Ro
 | Strider (light walker) | single | `mech` | - |
 | Tollman / Sexton | trihex | `titanic_walker` | titanic, strides |
 | Bastion (super-heavy tank) | trihex | `tread` | titanic |
-| Colossus (largest walker) | flower | `titanic_walker` | titanic, strides |
+| Colossus (largest walker) | flower | `titanic_walker` | titanic, strides, shoves |
 
 A titanic unit that doesn't stride (Bastion) follows the normal vehicle blocking rules: it can't enter enemy-held hexes or pass friendly vehicles, but it and friendly infantry pass each other. It still crushes buildings, and hidden enemies can ambush it.
 

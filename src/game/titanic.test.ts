@@ -102,7 +102,7 @@ describe('Giants', () => {
     const { buildings: [factory] } = setup(OPEN, [['featherweight_squad', 1, 0, 0], ['featherweight_squad', 2, 7, 3]], [['factory', 1, 3, 2]]);
     const options = gameEngine.getBuildOptions(factory.id);
     const tooLarge = options.filter(o => o.reason === 'Too large for a factory').map(o => o.definition.id).sort();
-    expect(tooLarge).toEqual(['bastion', 'sexton', 'tollman']);
+    expect(tooLarge).toEqual(['bastion', 'colossus', 'sexton', 'tollman']);
   });
 
   it('keep their terrain costs', () => {

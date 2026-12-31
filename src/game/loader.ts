@@ -1,6 +1,6 @@
 import { UnitDefinition, TerrainType, MapData } from './types';
 import { unitRegistry, terrainRegistry, mapRegistry, validateUnitDefinition } from './registry';
-import { footprintSize, getFootprintTiles } from './footprint';
+import { FLOWER_SIZE, footprintSize, getFootprintTiles } from './footprint';
 import { inBounds, positionKey } from './grid';
 
 interface LoadResult {
@@ -112,9 +112,13 @@ function validateMap(mapData: MapData, source: string): string[] {
     }
     // Trihex units cover a 2x2 block on square maps, with position as its top-left tile
     const size = footprintSize(definition?.footprint);
+    if (size === FLOWER_SIZE && gridType !== 'hex') {
+      errors.push(`${label}: ${unitPlacement.definitionId} can only be used on hex maps`);
+      continue;
+    }
     // On hexes they stand on a corner instead, so the map has to say which
     const { corner } = unitPlacement.position;
-    if (size > 1 && gridType === 'hex') {
+    if (size === 2 && gridType === 'hex') {
       if (corner !== 'top' && corner !== 'bottom') {
         errors.push(`${label}: ${unitPlacement.definitionId} at (${positionKey(unitPlacement.position)}) needs a corner, "top" or "bottom"`);
         continue;

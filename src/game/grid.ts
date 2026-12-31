@@ -72,17 +72,21 @@ function rowParity(y: number): number {
 export function neighbors(pos: Position, grid: Grid): Position[] {
   if (isHexVertex(pos)) return hexVertexNeighbors(pos, grid);
   const { x, y } = pos;
-  const sides = [{ x: x + 1, y }, { x: x - 1, y }];
-  let rest: Position[];
-  if (grid.type === 'hex') {
-    // Columns of the two hexes touching this one in the rows above and below
-    const right = x + rowParity(y);
-    const left = right - 1;
-    rest = [{ x: right, y: y + 1 }, { x: left, y: y + 1 }, { x: right, y: y - 1 }, { x: left, y: y - 1 }];
-  } else {
-    rest = [{ x, y: y + 1 }, { x, y: y - 1 }];
-  }
-  return [...sides, ...rest].filter(p => inBounds(p, grid));
+  const around = grid.type === 'hex'
+    ? hexesAround(pos)
+    : [{ x: x + 1, y }, { x: x - 1, y }, { x, y: y + 1 }, { x, y: y - 1 }];
+  return around.filter(p => inBounds(p, grid));
+}
+
+/** The six hexes touching a hex (may be off the board), in the order of `neighbors` */
+export function hexesAround({ x, y }: Position): Position[] {
+  // Columns of the two hexes touching this one in the rows above and below
+  const right = x + rowParity(y);
+  const left = right - 1;
+  return [
+    { x: x + 1, y }, { x: x - 1, y },
+    { x: right, y: y + 1 }, { x: left, y: y + 1 }, { x: right, y: y - 1 }, { x: left, y: y - 1 },
+  ];
 }
 
 /** Number of steps between two tiles, ignoring terrain */

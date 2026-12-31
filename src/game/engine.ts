@@ -23,7 +23,7 @@ import { eventBus } from './events';
 import { unitHasKeyword, unitRegistry, initializeArmorClasses } from './registry';
 import { getReachableTiles, getBlockedTiles, findPath, extendPath, isLegalPath, walkPath, canEndMoveOn } from './movement';
 import { getUnitSize, getUnitTiles, getEnteredTiles, placeUnitOnMap, clearUnitFromMap, isUnitAdjacentToBuilding, unitDistance, buildingAtTile, titanOnBuilding } from './footprint';
-import { distance, gridOf, neighbors, samePosition } from './grid';
+import { distance, gridOf, neighbors, positionKey, samePosition } from './grid';
 import { calculateDamage, canRetaliate, getBestRetaliationWeapon, getBestWeaponForTarget, getAllValidTargetsInRange, weaponChoices } from './combat';
 import { updateVision } from './vision';
 
@@ -879,6 +879,7 @@ class GameEngine {
     if (walk.ambushedAt) unit.hasActed = true;
 
     for (const id of killed) this.removeUnit(id);
+    if (unitHasKeyword(unit, 'shoves')) killed.push(...this.shoveUnits(unit));
     // Once per move for each building, whoever owns it
     for (const buildingId of crushedIds) {
       this.crushBuilding(unit, buildingId, definition.crush_damage ?? 0);
@@ -942,6 +943,41 @@ class GameEngine {
       if (destroyed) killed.push(victimId);
     }
     return killed;
+  }
+
+  /**
+   * Push the units a shoving unit has stopped on out to the nearest free tile
+   * they can stand on. Returns any that had nowhere to go and were removed.
+   */
+  private shoveUnits(unit: Unit): string[] {
+    const state = this.state!;
+    const covered = new Set(getUnitTiles(unit).map(positionKey));
+    const removed: string[] = [];
+    for (const victim of [...state.units.values()]) {
+      if (victim === unit || !getUnitTiles(victim).some(t => covered.has(positionKey(t)))) continue;
+      const moveType = unitRegistry.get(victim.definitionId)?.movement.type;
+      let to: Position | null = null;
+      let nearest = Infinity;
+      for (const tile of state.map.flat()) {
+        if (tile.content.type !== 'empty' || !moveType || !canEndMoveOn(tile.terrainId, moveType)) continue;
+        const gap = distance(victim.position, tile, state.grid);
+        if (gap < nearest) {
+          nearest = gap;
+          to = { x: tile.x, y: tile.y };
+        }
+      }
+      if (!to) {
+        this.removeUnit(victim.instanceId);
+        removed.push(victim.instanceId);
+        continue;
+      }
+      const from = victim.position;
+      victim.position = to;
+      victim.capturingBuildingId = null; // knocked away from what it was doing
+      placeUnitOnMap(state, victim);
+      eventBus.emit('UNIT_SHOVED', { unitId: unit.instanceId, victimId: victim.instanceId, from, to });
+    }
+    return removed;
   }
 
   /**

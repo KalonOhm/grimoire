@@ -7,15 +7,15 @@ import { eventBus } from '../game/events';
 import { getAllValidTargetsInRange, getThreatTiles, getThreatenedTargets, weaponChoices } from '../game/combat';
 import { isUnitVisible } from '../game/vision';
 import { getReachableTiles } from '../game/movement';
-import { getUnitSize, getFootprintTiles, getUnitTiles, footprintCenter, unitCovers, isUnitAdjacentToBuilding } from '../game/footprint';
-import { Grid, PixelPoint, TILE_SIZE, boardPixelSize, isHexVertex, nearestVertex, positionKey, samePosition, tileCorners, tilesOutline, toPixel } from '../game/grid';
+import { FLOWER_SIZE, getUnitSize, getFootprintTiles, nearestStand, getUnitTiles, footprintCenter, unitCovers, isUnitAdjacentToBuilding } from '../game/footprint';
+import { Grid, PixelPoint, TILE_SIZE, boardPixelSize, isHexVertex, positionKey, samePosition, tileCorners, tilesOutline, toPixel } from '../game/grid';
 import './GameBoard.css';
 
 const PANEL_WIDTH = 120;
 const PANEL_OFFSET = 40;
-/** The action panel starts further out for units covering three hexes */
-const TRIHEX_PANEL_OFFSET = TILE_SIZE + 12;
-/** Gap between a three-hex token and the edges of its hexes */
+/** How far out the action panel starts for units covering several hexes */
+const largePanelOffset = (size: number) => (size * TILE_SIZE) / 2 + 12;
+/** Gap between a several-hex token and the edges of its hexes */
 const TOKEN_INSET = 3.5;
 
 const TERRAIN_COLORS: Record<string, string> = {
@@ -95,19 +95,23 @@ function insetCorners(corners: PixelPoint[], center: PixelPoint, px: number): Pi
   return corners.map(p => ({ x: center.x + (p.x - center.x) * k, y: center.y + (p.y - center.y) * k }));
 }
 
-/** Outline of the three hexes a unit covers, slightly inset, or null if it isn't on a hex vertex */
-function trihexOutline(position: Position, grid: Grid, inset: number): PixelPoint[] | null {
-  if (!isHexVertex(position)) return null;
-  return insetCorners(tilesOutline(getFootprintTiles(position, 1), grid), toPixel(position, grid), inset);
+/** Whether a unit covers several hexes, and so is drawn in their shape */
+const coversHexes = (size: number, grid: Grid) => grid.type === 'hex' && size > 1;
+
+/** Outline of the hexes a unit covers, slightly inset, or null if it doesn't cover several */
+function hexesOutline(position: Position, size: number, grid: Grid, inset: number): PixelPoint[] | null {
+  if (!coversHexes(size, grid)) return null;
+  // insetCorners scales around the centre, so wider shapes need less of it for the same gap
+  return insetCorners(tilesOutline(getFootprintTiles(position, size), grid), toPixel(position, grid), (inset * 2) / size);
 }
 
 /** How far above a unit's centre its token reaches */
 function tokenTop(unit: Unit, grid: Grid): number {
-  const outline = trihexOutline(unit.position, grid, TOKEN_INSET);
+  const size = getUnitSize(unit);
+  const outline = hexesOutline(unit.position, size, grid, TOKEN_INSET);
   if (outline) {
     return toPixel(unit.position, grid).y - Math.min(...outline.map(p => p.y));
   }
-  const size = getUnitSize(unit);
   return size > 1 ? (size * TILE_SIZE - 16) / 2 : 24;
 }
 
@@ -260,8 +264,8 @@ function selectedTitanic(s: GameState | null): Unit | null {
 
 export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: GameBoardProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  // Titanic units move by their centre vertex: track the tile corner nearest the
-  // cursor, stored as the position of a unit centred on it (see nearestVertex)
+  // Titanic units move by their centre, a tile corner or the middle of a flower:
+  // track where one centred nearest the cursor would stand (see nearestStand)
   const [hoveredVertex, setHoveredVertex] = useState<Position | null>(null);
   const hoveredVertexRef = useRef<Position | null>(null);
 
@@ -421,10 +425,11 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
     onTileLeave?.();
   }, [onTileLeave]);
 
-  // Snap the cursor to the nearest tile corner while a titanic unit is moving
+  // Snap the cursor to the nearest place to stand while a titanic unit is moving
   const handleBoardMouseMove = useCallback((e: ReactMouseEvent<HTMLDivElement>) => {
     const s = gameEngine.getState();
-    if (s?.phase !== 'ACTION_PREVIEW_MOVE' || !selectedTitanic(s)) {
+    const titan = selectedTitanic(s);
+    if (s?.phase !== 'ACTION_PREVIEW_MOVE' || !titan) {
       if (hoveredVertexRef.current) {
         hoveredVertexRef.current = null;
         setHoveredVertex(null);
@@ -432,7 +437,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
       return;
     }
     const rect = e.currentTarget.getBoundingClientRect();
-    const v = nearestVertex({ x: e.clientX - rect.left, y: e.clientY - rect.top }, s.grid);
+    const v = nearestStand({ x: e.clientX - rect.left, y: e.clientY - rect.top }, getUnitSize(titan), s.grid);
     const prev = hoveredVertexRef.current;
     if (prev && samePosition(prev, v)) return;
     hoveredVertexRef.current = v;
@@ -500,12 +505,13 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
     state.movePreview?.reachableTiles.some(t => samePosition(t, hoveredVertex))
     ? hoveredVertex
     : null;
-  const ghostOutline = ghostAt && trihexOutline(ghostAt, state.grid, 1.5);
+  const ghostOutline = ghostAt && hexesOutline(ghostAt, movingSize, state.grid, 1.5);
   const ghostCenter = ghostAt && !ghostOutline ? footprintCenter(ghostAt, movingSize, state.grid) : null;
 
-  // Three-hex units are outlined as one shape rather than tile by tile
-  const trihexUnits = [...state.units.values()].filter(u => isHexVertex(u.position) && isUnitVisible(u, state));
-  const trihexTiles = new Set(trihexUnits.flatMap(u => getUnitTiles(u).map(positionKey)));
+  // Units on several hexes are outlined as one shape rather than tile by tile
+  const hexesUnits = [...state.units.values()]
+    .filter(u => coversHexes(getUnitSize(u), state.grid) && isUnitVisible(u, state));
+  const hexesTiles = new Set(hexesUnits.flatMap(u => getUnitTiles(u).map(positionKey)));
 
   const isSpawnTile = (x: number, y: number) => {
     return state.buildPreview?.spawnTiles.some(t => t.x === x && t.y === y);
@@ -630,7 +636,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
           {/* Outlines go above every tile so neighbours can't cover them */}
           {state.map.flatMap((row, y) =>
             row.map((tile, x) => {
-              if (trihexTiles.has(positionKey(tile))) return null;
+              if (hexesTiles.has(positionKey(tile))) return null;
               let outline: string | null = null;
               if (isSelectedUnit(x, y) || isSelectedBuilding(x, y)) outline = 'tile-outline-selected';
               else if (isSpawnTile(x, y)) outline = 'tile-outline-spawn';
@@ -647,7 +653,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
             })
           )}
 
-          {trihexUnits.map(unit => {
+          {hexesUnits.map(unit => {
             const [tile] = getUnitTiles(unit);
             const outline = unit.instanceId === state.selectedUnitId ? 'tile-outline-selected'
               : isAttackTarget(tile.x, tile.y) || threatTargets.has(positionKey(tile)) ? 'tile-outline-target'
@@ -656,7 +662,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
               <polygon
                 key={`outline-${unit.instanceId}`}
                 className={`tile-outline ${outline}`}
-                points={svgPoints(trihexOutline(unit.position, state.grid, 0.75)!)}
+                points={svgPoints(hexesOutline(unit.position, getUnitSize(unit), state.grid, 0.75)!)}
               />
             );
           })}
@@ -693,13 +699,13 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
           const center = footprintCenter(unit.position, size, state.grid);
           const hpValue = Math.max(1, Math.round((unit.currentHp / unit.maxHp) * 10));
           const isCapturing = (unit as any).capturingBuildingId;
-          const shape = trihexOutline(unit.position, state.grid, TOKEN_INSET);
+          const shape = hexesOutline(unit.position, size, state.grid, TOKEN_INSET);
 
           return (
             <div
               key={unit.instanceId}
               data-unit-id={unit.instanceId}
-              className={`unit ${shape ? 'unit-trihex' : size > 1 ? 'unit-titanic' : ''} ${isSpent ? 'unit-spent' : ''} ${isCapturing ? 'unit-capturing' : ''}`}
+              className={`unit ${shape ? `unit-hexes ${size === FLOWER_SIZE ? 'unit-flower' : ''}` : size > 1 ? 'unit-titanic' : ''} ${isSpent ? 'unit-spent' : ''} ${isCapturing ? 'unit-capturing' : ''}`}
               style={{
                 // Centre of the footprint (the centre vertex for a 2x2 unit)
                 left: center.x,
@@ -736,7 +742,7 @@ export function GameBoard({ state, onStateChange, onTileHover, onTileLeave }: Ga
         })}
 
         {ghostOutline && (
-          <svg className="trihex-ghost" width={boardSize.width} height={boardSize.height}>
+          <svg className="hexes-ghost" width={boardSize.width} height={boardSize.height}>
             <polygon points={svgPoints(ghostOutline)} />
           </svg>
         )}
@@ -818,7 +824,8 @@ function ActionPanel({
   const { x: unitScreenX, y: unitScreenY } = toPixel(unit.position, state.grid);
 
   const isRightSide = unitScreenX < boardWidth / 2;
-  const panelOffset = isHexVertex(unit.position) ? TRIHEX_PANEL_OFFSET : PANEL_OFFSET;
+  const size = getUnitSize(unit);
+  const panelOffset = coversHexes(size, state.grid) ? largePanelOffset(size) : PANEL_OFFSET;
 
   let panelLeft: number;
   if (isRightSide) {

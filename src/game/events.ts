@@ -32,6 +32,7 @@ interface EventMap {
   RESOURCES_CHANGED: { player: PlayerId; resources: number };
   UNIT_CONTESTED: { unitId: string; buildingId: string; enemiesCount: number };
   UNIT_TRAMPLED: { unitId: string; victimId: string; damage: number; destroyed: boolean };
+  UNIT_SHOVED: { unitId: string; victimId: string; from: Position; to: Position };
   BUILDING_CRUSHED: { unitId: string; buildingId: string; damage: number; destroyed: boolean };
   BUILDING_DESTROYED: { buildingId: string; position: Position };
   AMBUSHED: { unitId: string; position: Position };
