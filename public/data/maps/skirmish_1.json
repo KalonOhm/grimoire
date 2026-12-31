@@ -20,18 +20,18 @@
     ["impassable", "impassable", "plains", "plains", "plains", "plains", "plains", "plains", "plains", "plains", "plains", "plains", "plains", "plains", "impassable", "impassable"]
   ],
   "units": [
-    { "definitionId": "intercessor_squad", "owner": 1, "position": { "x": 2, "y": 9 } },
-    { "definitionId": "assault_jump_squad", "owner": 1, "position": { "x": 3, "y": 9 } },
-    { "definitionId": "predator_tank", "owner": 1, "position": { "x": 2, "y": 10 } },
-    { "definitionId": "predator_tank", "owner": 1, "position": { "x": 1, "y": 9 } },
-    { "definitionId": "whirlwind_tank", "owner": 1, "position": { "x": 4, "y": 10 } },
-    { "definitionId": "scout_squad", "owner": 1, "position": { "x": 5, "y": 9 } },
-    { "definitionId": "intercessor_squad", "owner": 2, "position": { "x": 13, "y": 2 } },
-    { "definitionId": "assault_jump_squad", "owner": 2, "position": { "x": 12, "y": 2 } },
-    { "definitionId": "predator_tank", "owner": 2, "position": { "x": 14, "y": 2 } },
-    { "definitionId": "predator_tank", "owner": 2, "position": { "x": 13, "y": 1 } },
-    { "definitionId": "whirlwind_tank", "owner": 2, "position": { "x": 11, "y": 1 } },
-    { "definitionId": "scout_squad", "owner": 2, "position": { "x": 10, "y": 2 } }
+    { "definitionId": "plumbliner_squad", "owner": 1, "position": { "x": 2, "y": 9 } },
+    { "definitionId": "hurled_squad", "owner": 1, "position": { "x": 3, "y": 9 } },
+    { "definitionId": "iron_sow", "owner": 1, "position": { "x": 2, "y": 10 } },
+    { "definitionId": "iron_sow", "owner": 1, "position": { "x": 1, "y": 9 } },
+    { "definitionId": "old_cough", "owner": 1, "position": { "x": 4, "y": 10 } },
+    { "definitionId": "featherweight_squad", "owner": 1, "position": { "x": 5, "y": 9 } },
+    { "definitionId": "plumbliner_squad", "owner": 2, "position": { "x": 13, "y": 2 } },
+    { "definitionId": "hurled_squad", "owner": 2, "position": { "x": 12, "y": 2 } },
+    { "definitionId": "iron_sow", "owner": 2, "position": { "x": 14, "y": 2 } },
+    { "definitionId": "iron_sow", "owner": 2, "position": { "x": 13, "y": 1 } },
+    { "definitionId": "old_cough", "owner": 2, "position": { "x": 11, "y": 1 } },
+    { "definitionId": "featherweight_squad", "owner": 2, "position": { "x": 10, "y": 2 } }
   ],
   "buildings": [
     { "buildingType": "hq", "position": { "x": 1, "y": 10 } },

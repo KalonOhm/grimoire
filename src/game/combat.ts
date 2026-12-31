@@ -366,7 +366,7 @@ export function getAllValidTargetsInRange(
  * Units attacking beyond range 1 take a damage penalty.
  * 
  * @example
- * Infantry bolter: range_penalty_multiplier = 0.6
+ * Rivet Rifle: range_penalty_multiplier = 0.6
  * - At range 1: no penalty
  * - At range 2: damage × 0.6
  */

@@ -91,7 +91,7 @@ export function HoverInfoPanel({ state, hoveredTile }: HoverInfoPanelProps) {
           </div>
         </div>
       )}
-      {/* Also show the building under a Knight standing on it */}
+      {/* Also show the building under a Giant standing on it */}
       {building && (!unit || unitHasKeyword(unit, 'titanic')) && (
         <div className="hover-info-section">
           <div className="hover-info-row">

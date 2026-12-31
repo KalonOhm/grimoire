@@ -37,7 +37,7 @@ export async function loadUnitData(): Promise<LoadResult> {
   const errors: string[] = [];
 
   try {
-    const response = await fetch('/data/units/space_marines.json');
+    const response = await fetch('/data/units/ballast.json');
     if (!response.ok) {
       return { success: false, errors: [`Failed to load unit data: ${response.status}`] };
     }

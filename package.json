@@ -1,7 +1,7 @@
 {
-  "name": "grimwars",
+  "name": "grave-tonnage",
   "version": "0.1.0",
-  "description": "GrimWars: Dark Future - A turn-based tactical strategy game",
+  "description": "Grave Tonnage - A turn-based tactical strategy game",
   "type": "module",
   "scripts": {
     "dev": "node scripts/copy-data.cjs && vite",

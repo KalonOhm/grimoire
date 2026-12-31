@@ -1,5 +1,5 @@
 // ============================================================================
-// CORE TYPE DEFINITIONS FOR GRIMWARS
+// CORE TYPE DEFINITIONS FOR GRAVE TONNAGE
 // ============================================================================
 // This file defines all the fundamental types used throughout the game.
 // These types are framework-agnostic and can be used by any rendering layer.
@@ -35,7 +35,7 @@ export type MovementType =
   | 'hover'      // Hovercraft, skimmers, repulsorlift: sustained hover, can sit over deep water
   | 'jump'       // Jump packs: short bursts over obstacles, must land on solid ground/shallows
   | 'mech'       // Walkers (slow, steady, wade shallows and rivers)
-  | 'titanic_walker' // Titanic walkers (Knights etc.): wade lakes, not abyssal depths
+  | 'titanic_walker' // Titanic walkers (Giants etc.): wade lakes, not abyssal depths
   | 'amphibious' // Amphibious vehicles: drive on land and through water, not abyssal depths
   | 'naval'      // Sea units (future)
   | 'mount';     // Mounted cavalry (future)
@@ -47,15 +47,15 @@ export type MovementType =
 // When unit A attacks unit B, we look up: A.weapon.damage_vs_armor[B.armor]
 // Adding a new unit only requires defining its armor class - no edits to other units.
 export type ArmorClass =
-  | 'light_infantry'        // Guardsmen, Cultists
-  | 'heavy_infantry'        // Intercessors, Ork Boyz  
-  | 'super_heavy_infantry' // Terminators, Meganobz
-  | 'mounted'               // Outriders, Windriders
-  | 'light_vehicle'         // Land Speeders, Sentinels
-  | 'medium_vehicle'        // Rhinos, Dreadnoughts, Chimeras
-  | 'heavy_vehicle'         // Land Raiders, Predators, Leman Russ
+  | 'light_infantry'        // Featherweights
+  | 'heavy_infantry'        // Plumbliners, the Hurled
+  | 'super_heavy_infantry' // (none yet)
+  | 'mounted'               // Bikes and skimmers (none yet)
+  | 'light_vehicle'         // Jeeps and light skimmers (none yet)
+  | 'medium_vehicle'        // Old Cough, Strider
+  | 'heavy_vehicle'         // Iron Sow, Bastion, giants
   | 'fortification'         // Buildings, Bunkers, HQs
-  | 'aircraft';             // Stormravens, Dakkajets
+  | 'aircraft';             // Thrown Anvil
 
 // ============================================================================
 // UNIT TYPES
@@ -87,8 +87,8 @@ export type Footprint = 'single' | 'trihex';
 export type CombatModel = 'linear' | 'stepped';
 
 // Roster system: visible models are derived, not hardcoded
-// Intercessor: 5 models × 20 HP = 100 total HP, shows 5 sprites at full HP
-// Land Raider: 1 model × 120 HP = 120 total HP, shows 1 sprite always
+// Plumbliner: 5 models × 20 HP = 100 total HP, shows 5 sprites at full HP
+// Iron Sow: 1 model × 120 HP = 120 total HP, shows 1 sprite always
 export interface Roster {
   model_count: number;   // How many models in the unit
   hp_per_model: number;  // HP per model for display calculations
@@ -124,9 +124,9 @@ export interface Weapon {
 // Complete unit definition loaded from JSON
 // This is the TEMPLATE from which actual unit instances are created
 export interface UnitDefinition {
-  id: string;                           // Unique ID (e.g., "intercessor_squad")
+  id: string;                           // Unique ID (e.g., "plumbliner_squad")
   name: string;                         // Display name
-  faction: string;                       // e.g., "space_marines"
+  faction: string;                       // e.g., "ballast"
   category: UnitCategory;               // Base rules for who blocks whom
   keywords?: UnitKeyword[];             // Extra rules, e.g. for titanic units
   cost: number;                         // Resources to purchase

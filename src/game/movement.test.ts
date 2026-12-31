@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import terrainData from '../../data/terrain/terrain.json';
-import unitData from '../../data/units/space_marines.json';
+import unitData from '../../data/units/ballast.json';
 import { gameEngine } from './engine';
 import { eventBus } from './events';
 import { extendPath, findPath, getBlockedTiles, getPathCost, getReachableTiles, isLegalPath, walkPath } from './movement';
@@ -42,7 +42,7 @@ function move(unit: Unit, path: Position[]) {
   gameEngine.executeMove(path);
 }
 
-// The Scout sees 3 tiles and moves 4; the Intercessor hides in the forest at (3,1)
+// The Featherweight sees 3 tiles and moves 4; the Plumbliner hides in the forest at (3,1)
 const HIDDEN_AHEAD = ['......', '...F..', '......'];
 
 beforeEach(() => {
@@ -53,8 +53,8 @@ describe('planning', () => {
   it('has a path for every highlighted tile', () => {
     const { state, units } = setup(
       ['.......', '..F.M..', '.......', '..#....', '.......', '.......'],
-      [['predator_tank', 1, 0, 0], ['scout_squad', 1, 1, 0], ['stormtalon_gunship', 1, 0, 2],
-        ['knight_questoris', 1, 0, 4], ['intercessor_squad', 2, 3, 0], ['whirlwind_tank', 2, 3, 2]],
+      [['iron_sow', 1, 0, 0], ['featherweight_squad', 1, 1, 0], ['thrown_anvil', 1, 0, 2],
+        ['tollman', 1, 0, 4], ['plumbliner_squad', 2, 3, 0], ['old_cough', 2, 3, 2]],
       false
     );
     for (const unit of units.filter(u => u.owner === 1)) {
@@ -68,26 +68,26 @@ describe('planning', () => {
   });
 
   it('goes around costly terrain when that is cheaper', () => {
-    const { state, unit } = setup(['.F.', '...'], [['predator_tank', 1, 0, 0]], false);
+    const { state, unit } = setup(['.F.', '...'], [['iron_sow', 1, 0, 0]], false);
     expect(findPath(unit, p(2, 0), state)).toHaveLength(2); // forest 3 + 1 ties the detour at 4
-    const mountain = setup(['.M.', '...'], [['predator_tank', 1, 0, 0]], false);
+    const mountain = setup(['.M.', '...'], [['iron_sow', 1, 0, 0]], false);
     expect(findPath(mountain.unit, p(2, 0), mountain.state)).toEqual([p(0, 1), p(1, 1), p(2, 1), p(2, 0)]);
   });
 
   it('blocks tanks with visible enemy infantry', () => {
-    const { state, unit } = setup(['.......'], [['predator_tank', 1, 0, 0], ['intercessor_squad', 2, 2, 0]], false);
+    const { state, unit } = setup(['.......'], [['iron_sow', 1, 0, 0], ['plumbliner_squad', 2, 2, 0]], false);
     expect(keys(getReachableTiles(unit, state))).toEqual(['1,0']);
     expect(keys(getBlockedTiles(unit, state))).toEqual(['2,0']);
   });
 
   it('gives nothing away about hidden enemies', () => {
-    const empty = setup(HIDDEN_AHEAD, [['scout_squad', 1, 0, 1]]);
+    const empty = setup(HIDDEN_AHEAD, [['featherweight_squad', 1, 0, 1]]);
     const without = {
       reachable: keys(getReachableTiles(empty.unit, empty.state)),
       blocked: keys(getBlockedTiles(empty.unit, empty.state)),
       path: findPath(empty.unit, p(3, 1), empty.state),
     };
-    const { state, unit } = setup(HIDDEN_AHEAD, [['scout_squad', 1, 0, 1], ['intercessor_squad', 2, 3, 1]]);
+    const { state, unit } = setup(HIDDEN_AHEAD, [['featherweight_squad', 1, 0, 1], ['plumbliner_squad', 2, 3, 1]]);
     expect(keys(getReachableTiles(unit, state))).toEqual(without.reachable);
     expect(keys(getBlockedTiles(unit, state))).toEqual(without.blocked);
     expect(findPath(unit, p(3, 1), state)).toEqual(without.path);
@@ -101,7 +101,7 @@ describe('drawn paths', () => {
     cursor.reduce<Position[]>((path, to) => extendPath(unit, path, to, state) ?? [], []);
 
   it('follows the cursor instead of the shortest route', () => {
-    const { state, unit } = setup(OPEN, [['scout_squad', 1, 0, 0]], false);
+    const { state, unit } = setup(OPEN, [['featherweight_squad', 1, 0, 0]], false);
     const trail = [p(0, 1), p(0, 2), p(1, 2), p(2, 2)];
     expect(draw(unit, state, ...trail)).toEqual(trail);
     const other = [p(1, 0), p(2, 0), p(2, 1), p(2, 2)];
@@ -109,32 +109,32 @@ describe('drawn paths', () => {
   });
 
   it('trims when the cursor goes back, and clears on the unit itself', () => {
-    const { state, unit } = setup(OPEN, [['scout_squad', 1, 0, 0]], false);
+    const { state, unit } = setup(OPEN, [['featherweight_squad', 1, 0, 0]], false);
     expect(draw(unit, state, p(1, 0), p(2, 0), p(3, 0), p(1, 0))).toEqual([p(1, 0)]);
     expect(draw(unit, state, p(1, 0), p(2, 0), p(0, 0))).toEqual([]);
   });
 
   it('keeps the drawn part when the cursor skips tiles', () => {
-    const { state, unit } = setup(OPEN, [['scout_squad', 1, 0, 0]], false);
+    const { state, unit } = setup(OPEN, [['featherweight_squad', 1, 0, 0]], false);
     const path = draw(unit, state, p(0, 1), p(0, 2), p(2, 2));
     expect(path).toEqual([p(0, 1), p(0, 2), p(1, 2), p(2, 2)]);
   });
 
   it('falls back to the cheapest path when the trail runs out of movement', () => {
-    const { state, unit } = setup(OPEN, [['scout_squad', 1, 0, 0]], false);
+    const { state, unit } = setup(OPEN, [['featherweight_squad', 1, 0, 0]], false);
     const path = draw(unit, state, p(0, 1), p(1, 1), p(1, 0), p(2, 0), p(3, 0));
     expect(path).toEqual([p(1, 0), p(2, 0), p(3, 0)]);
   });
 
-  it('works for Knights', () => {
-    const { state, unit } = setup(['......', '......', '......', '......', '......'], [['knight_questoris', 1, 0, 0]], false);
+  it('works for Giants', () => {
+    const { state, unit } = setup(['......', '......', '......', '......', '......'], [['tollman', 1, 0, 0]], false);
     const trail = [p(0, 1), p(0, 2), p(1, 2), p(2, 2)];
     expect(draw(unit, state, ...trail)).toEqual(trail);
     expect(draw(unit, state, ...trail, p(0, 1))).toEqual([p(0, 1)]);
   });
 
   it('is what the unit walks, and survives the cursor leaving the highlight', () => {
-    const { unit } = setup(OPEN, [['scout_squad', 1, 0, 0]], false);
+    const { unit } = setup(OPEN, [['featherweight_squad', 1, 0, 0]], false);
     const supply = unit.supply;
     gameEngine.selectUnit(unit.instanceId);
     gameEngine.showMovePreview();
@@ -147,7 +147,7 @@ describe('drawn paths', () => {
   });
 
   it('uses the cheapest path when nothing was drawn', () => {
-    const { unit } = setup(OPEN, [['scout_squad', 1, 0, 0]], false);
+    const { unit } = setup(OPEN, [['featherweight_squad', 1, 0, 0]], false);
     const supply = unit.supply;
     gameEngine.selectUnit(unit.instanceId);
     gameEngine.showMovePreview();
@@ -162,7 +162,7 @@ describe('submitted paths', () => {
   it('rejects illegal ones', () => {
     const { state, unit } = setup(
       ['......', '.#....'],
-      [['scout_squad', 1, 0, 0], ['intercessor_squad', 1, 2, 0], ['intercessor_squad', 2, 3, 1]],
+      [['featherweight_squad', 1, 0, 0], ['plumbliner_squad', 1, 2, 0], ['plumbliner_squad', 2, 3, 1]],
       false
     );
     const illegal: Record<string, Position[]> = {
@@ -187,7 +187,7 @@ describe('submitted paths', () => {
   });
 
   it('does not move a unit twice', () => {
-    const { unit } = setup(['.....'], [['scout_squad', 1, 0, 0]], false);
+    const { unit } = setup(['.....'], [['featherweight_squad', 1, 0, 0]], false);
     move(unit, [p(1, 0)]);
     gameEngine.deselectUnit();
     gameEngine.selectUnit(unit.instanceId);
@@ -200,7 +200,7 @@ describe('ambush', () => {
   it('stops the unit, ends its turn and only charges the steps taken', () => {
     const ambushes: Position[] = [];
     const off = eventBus.on('AMBUSHED', ({ position }) => ambushes.push(position));
-    const { state, unit } = setup(HIDDEN_AHEAD, [['scout_squad', 1, 0, 1], ['intercessor_squad', 2, 3, 1]]);
+    const { state, unit } = setup(HIDDEN_AHEAD, [['featherweight_squad', 1, 0, 1], ['plumbliner_squad', 2, 3, 1]]);
     const supply = unit.supply;
     move(unit, [p(1, 1), p(2, 1), p(3, 1)]);
     off();
@@ -214,20 +214,20 @@ describe('ambush', () => {
 
   it('puts the unit on the last tile it can stop on', () => {
     // A friend stands right before the ambush, so the unit can't stop there
-    const { state, unit } = setup(HIDDEN_AHEAD, [['scout_squad', 1, 0, 1], ['whirlwind_tank', 1, 2, 1], ['intercessor_squad', 2, 3, 1]]);
+    const { state, unit } = setup(HIDDEN_AHEAD, [['featherweight_squad', 1, 0, 1], ['old_cough', 1, 2, 1], ['plumbliner_squad', 2, 3, 1]]);
     const walk = walkPath(unit, [p(1, 1), p(2, 1), p(3, 1)], state);
     expect(walk).toEqual({ steps: [p(1, 1)], cost: 1, ambushedAt: p(3, 1) });
   });
 
   it('lets aircraft fly over hidden ground units', () => {
-    const { unit } = setup(['.....F.'], [['stormtalon_gunship', 1, 1, 0], ['intercessor_squad', 2, 5, 0]]);
+    const { unit } = setup(['.....F.'], [['thrown_anvil', 1, 1, 0], ['plumbliner_squad', 2, 5, 0]]);
     move(unit, [p(2, 0), p(3, 0), p(4, 0), p(5, 0), p(6, 0)]);
     expect(unit.position).toEqual(p(6, 0));
     expect(unit.hasActed).toBe(false);
   });
 
   it('stops aircraft short, without an ambush, when a hidden ground unit is in the landing spot', () => {
-    const { unit } = setup(['.....F.'], [['stormtalon_gunship', 1, 1, 0], ['intercessor_squad', 2, 5, 0]]);
+    const { unit } = setup(['.....F.'], [['thrown_anvil', 1, 1, 0], ['plumbliner_squad', 2, 5, 0]]);
     move(unit, [p(2, 0), p(3, 0), p(4, 0), p(5, 0)]);
     expect(unit.position).toEqual(p(4, 0));
     expect(unit.hasActed).toBe(false);
@@ -235,16 +235,16 @@ describe('ambush', () => {
   });
 
   it('stops aircraft with hidden enemy aircraft', () => {
-    const { unit } = setup(['.....F.'], [['stormtalon_gunship', 1, 1, 0], ['stormtalon_gunship', 2, 5, 0]]);
+    const { unit } = setup(['.....F.'], [['thrown_anvil', 1, 1, 0], ['thrown_anvil', 2, 5, 0]]);
     move(unit, [p(2, 0), p(3, 0), p(4, 0), p(5, 0), p(6, 0)]);
     expect(unit.position).toEqual(p(4, 0));
     expect(unit.hasActed).toBe(true);
   });
 
-  it('never stops Knights, which trample what they step on', () => {
+  it('never stops Giants, which trample what they step on', () => {
     const { state, unit, units } = setup(
       ['.......', '....F..'],
-      [['knight_questoris', 1, 0, 0], ['intercessor_squad', 2, 4, 1]]
+      [['tollman', 1, 0, 0], ['plumbliner_squad', 2, 4, 1]]
     );
     const enemy = units[1];
     expect(getReachableTiles(unit, state)).toContainEqual(p(4, 0)); // hidden, so shown as free

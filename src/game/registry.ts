@@ -111,7 +111,7 @@ export function validateUnitDefinition(def: UnitDefinition): string[] {
 
   // Validate special weapon if present (optional). Ammo use follows the
   // weapon's own uses_ammo flag, so an ammo-free main weapon is allowed
-  // (e.g. a Knight Gallant's chainsword).
+  // (e.g. a Sexton's Bucket Wheel).
   if (def.weapons.special) {
     for (const [armor, damage] of Object.entries(def.weapons.special.damage_vs_armor)) {
       if (damage === -1) continue;

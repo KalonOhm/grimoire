@@ -338,9 +338,9 @@ class GameEngine {
     };
     const { grid } = this.state;
 
-    // Each unit is serviced at most once per turn (like the tabletop's "one healing
-    // effect per turn"), by the best adjacent friendly building, even if it
-    // touches several buildings or touches one building on two tiles (Knights).
+    // Each unit is serviced at most once per turn, by the best adjacent friendly
+    // building, even if it touches several buildings or touches one building on
+    // several tiles (giants).
     const bestRepair = new Map<string, number>(); // unitId -> repair amount
     for (const building of this.state.buildings.values()) {
       if (building.owner !== player) continue;
@@ -439,7 +439,7 @@ class GameEngine {
     for (const [buildingId, capturingUnitIds] of capturesByBuilding) {
       const units = this.state.units;
       const survivingCapture = capturingUnitIds.some(id => units.has(id));
-      // An enemy Knight that moved onto the building in the meantime stops the capture
+      // An enemy Giant that moved onto the building in the meantime stops the capture
       if (survivingCapture && !this.isCaptureBlocked(buildingId, opponent)) {
         const building = this.state.buildings.get(buildingId);
         if (building) {
@@ -648,7 +648,7 @@ class GameEngine {
         } else if ((definition.footprint ?? 'single') !== 'single') {
           reason = 'Too large for a factory';
         } else if (building.busy) {
-          reason = 'Out of action (Knight damage)';
+          reason = 'Out of action (crushed)';
         } else if (building.producedThisTurn) {
           reason = 'Already built this turn';
         } else if (resources < definition.cost) {
@@ -1238,7 +1238,7 @@ class GameEngine {
     const isAdjacent = isUnitAdjacentToBuilding(unit, building, this.state.grid);
     if (!isAdjacent) return;
 
-    // An enemy Knight standing on it is contesting: no capture
+    // An enemy Giant standing on it is contesting: no capture
     if (this.isCaptureBlocked(buildingId, unit.owner)) return;
 
     unit.capturingBuildingId = buildingId;
@@ -1348,7 +1348,7 @@ class GameEngine {
       const isAdjacent = isUnitAdjacentToBuilding(unit, building, this.state.grid);
       if (!isAdjacent) continue;
 
-      // An enemy Knight standing on it blocks the capture outright
+      // An enemy Giant standing on it blocks the capture outright
       if (this.isCaptureBlocked(building.id, unit.owner)) continue;
 
       // If building is neutral and enemy is already capturing, can't start capture - must contest instead

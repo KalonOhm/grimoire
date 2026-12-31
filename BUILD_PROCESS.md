@@ -1,8 +1,8 @@
-# GrimWars: Dark Future - Build Process Documentation
+# Grave Tonnage - Build Process Documentation
 
 ## Overview
 
-This document explains the step-by-step process of building the GrimWars MVP from scratch, the architectural decisions made, and the reasoning behind each choice. This serves as both a learning resource and a reference for future development.
+This document explains the step-by-step process of building the Grave Tonnage MVP from scratch, the architectural decisions made, and the reasoning behind each choice. This serves as both a learning resource and a reference for future development.
 
 ---
 
@@ -45,7 +45,7 @@ Created C:\Users\kalon\Documents\grimwars\
 **What I did:**
 ```json
 {
-  "name": "grimwars",
+  "name": "grave-tonnage",
   "type": "module",
   "dependencies": {
     "phaser": "^4.0.0",
@@ -125,7 +125,7 @@ combat_model: 'linear' | 'stepped';
 damaged_threshold?: number;  // For stepped model
 damaged_effects?: { damage_multiplier: number; movement_modifier: number };
 ```
-**Why:** Multi-model units (infantry squads) use linear scaling. Single-model vehicles use stepped - full effectiveness until threshold, then degraded. This matches 40k vehicle rules while keeping one combat formula.
+**Why:** Multi-model units (infantry squads) use linear scaling. Single-model vehicles use stepped - full effectiveness until threshold, then degraded. Big machines fight at full strength until they start to break, while keeping one combat formula.
 
 4. **Roster system for visible models**
 ```typescript
@@ -135,7 +135,7 @@ roster: {
 };
 visible_models = ceil(currentHP / hp_per_model);
 ```
-**Why:** A 5-model intercessor squad with 20 HP each shows 5 sprites at full HP, fewer as damaged. A Land Raider (1 model, 120 HP) always shows 1 sprite. Same combat math, different visuals.
+**Why:** A 5-model Plumbliner squad with 20 HP each shows 5 sprites at full HP, fewer as damaged. An Iron Sow (1 model, 120 HP) always shows 1 sprite. Same combat math, different visuals.
 
 5. **Discriminated union for tile content**
 ```typescript
@@ -514,24 +514,24 @@ export function useGameEvent<K extends EventName>(
   "secondary": { ... }  // Optional melee weapon
 }
 ```
-**Why:** Infantry have ranged primary (Bolter) and melee secondary (Knife). Same weapon structure, different usage.
+**Why:** Infantry have ranged primary (Rivet Rifle) and melee secondary (Trench Spike). Same weapon structure, different usage.
 
 2. **Fire after move flag**
 ```json
 "primary": {
   "fire_after_move": true   // Can move then shoot
 }
-"whirlwind_primary": {
+"old_cough_primary": {
   "fire_after_move": false  // Must shoot then move
 }
 ```
-**Why:** Artillery (Whirlwind) can't move and fire same turn. Regular units can. This is a tactical balancing lever.
+**Why:** Artillery (Old Cough) can't move and fire same turn. Regular units can. This is a tactical balancing lever.
 
 3. **Transport tags instead of hardcoded IDs**
 ```json
 "transport_tags_allowed": ["transport_infantry_light", "drop_pod"]
 ```
-**Why:** Instead of `transport_ids: ["rhino", "drop_pod"]`, tags allow flexible matching. Adding a new transport doesn't require editing unit files.
+**Why:** Instead of `transport_ids: ["truck", "drop_pod"]`, tags allow flexible matching. Adding a new transport doesn't require editing unit files.
 
 ### Step 9.2: Terrain JSON
 

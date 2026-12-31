@@ -119,7 +119,7 @@ export function App() {
     return (
       <div className="loading-screen">
         <div className="loading-content">
-          <h1>GrimWars: Dark Future</h1>
+          <h1>Grave Tonnage</h1>
           <div className="loading-spinner"></div>
           <p>Loading game data...</p>
         </div>

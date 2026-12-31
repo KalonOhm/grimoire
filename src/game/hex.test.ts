@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import hexRange from '../../data/maps/hex_range.json';
 import terrainData from '../../data/terrain/terrain.json';
-import unitData from '../../data/units/space_marines.json';
+import unitData from '../../data/units/ballast.json';
 import { getValidTargets } from './combat';
 import { gameEngine } from './engine';
 import { positionKey } from './grid';
@@ -54,9 +54,9 @@ const AROUND_ODD = ['3,3', '4,2', '4,4', '5,2', '5,3', '5,4'];
 
 describe('playing on a hex map', () => {
   it('reaches a hexagon of tiles, each by a legal path', () => {
-    const { state, units: [scout] } = start([['scout_squad', 1, 4, 4]]);
+    const { state, units: [scout] } = start([['featherweight_squad', 1, 4, 4]]);
     const reachable = getReachableTiles(scout, state);
-    const n = unitRegistry.get('scout_squad')!.movement.points;
+    const n = unitRegistry.get('featherweight_squad')!.movement.points;
     expect(n).toBe(4);
     expect(reachable).toHaveLength(3 * n * n + 3 * n); // everything but its own tile
     for (const to of reachable) {
@@ -65,23 +65,23 @@ describe('playing on a hex map', () => {
   });
 
   it('walks a drawn path across odd and even rows', () => {
-    const { units: [scout] } = start([['scout_squad', 1, 4, 4]]);
+    const { units: [scout] } = start([['featherweight_squad', 1, 4, 4]]);
     gameEngine.selectUnit(scout.instanceId);
     gameEngine.showMovePreview();
     gameEngine.executeMove([p(4, 5), p(5, 6), p(5, 7)]);
     expect(scout.position).toEqual(p(5, 7));
-    expect(scout.supply).toBe(unitRegistry.get('scout_squad')!.supply - 3);
+    expect(scout.supply).toBe(unitRegistry.get('featherweight_squad')!.supply - 3);
   });
 
   it('refuses a step that would only be next door on the other kind of row', () => {
-    const { state, units: [scout] } = start([['scout_squad', 1, 4, 4]]);
+    const { state, units: [scout] } = start([['featherweight_squad', 1, 4, 4]]);
     expect(isLegalPath(scout, [p(3, 5)], state)).toBe(true);
     expect(isLegalPath(scout, [p(5, 5)], state)).toBe(false);
   });
 
   it('sees a hexagon of tiles in the fog', () => {
-    const { state } = start([['intercessor_squad', 1, 4, 4]], { fogOfWar: true });
-    const n = Math.min(unitRegistry.get('intercessor_squad')!.vision, 4);
+    const { state } = start([['plumbliner_squad', 1, 4, 4]], { fogOfWar: true });
+    const n = Math.min(unitRegistry.get('plumbliner_squad')!.vision, 4);
     expect(state.visibleTiles.size).toBe(3 * n * n + 3 * n + 1);
   });
 
@@ -89,10 +89,10 @@ describe('playing on a hex map', () => {
     for (const [y, around] of [[4, AROUND_EVEN], [3, AROUND_ODD]] as const) {
       const foes: Placement[] = [];
       for (let fy = 1; fy <= 7; fy++) {
-        for (let fx = 1; fx <= 7; fx++) if (fx !== 4 || fy !== y) foes.push(['scout_squad', 2, fx, fy]);
+        for (let fx = 1; fx <= 7; fx++) if (fx !== 4 || fy !== y) foes.push(['featherweight_squad', 2, fx, fy]);
       }
-      const { state, units: [attacker] } = start([['intercessor_squad', 1, 4, y], ...foes]);
-      const melee = { ...unitRegistry.get('intercessor_squad')!.weapons.auxiliary, min_range: 1, max_range: 1 };
+      const { state, units: [attacker] } = start([['plumbliner_squad', 1, 4, y], ...foes]);
+      const melee = { ...unitRegistry.get('plumbliner_squad')!.weapons.auxiliary, min_range: 1, max_range: 1 };
       const targets = getValidTargets(attacker, melee, attacker.position, state);
       expect(keys(targets.map(t => t.position))).toEqual(around);
     }
@@ -100,21 +100,21 @@ describe('playing on a hex map', () => {
 
   it('spawns on, repairs and resupplies all six tiles around a building', () => {
     const factory = { buildings: [{ buildingType: 'factory' as const, position: p(4, 4), owner: 1 as const }] };
-    const empty = start([['scout_squad', 1, 0, 0]], factory);
+    const empty = start([['featherweight_squad', 1, 0, 0]], factory);
     const [building] = empty.state.buildings.values();
-    expect(keys(gameEngine.getSpawnTiles(building.id, 'scout_squad'))).toEqual(AROUND_EVEN);
+    expect(keys(gameEngine.getSpawnTiles(building.id, 'featherweight_squad'))).toEqual(AROUND_EVEN);
 
     const ring = AROUND_EVEN.map(k => k.split(',').map(Number));
     const { state, units } = start([
-      ...ring.map(([x, y]): Placement => ['scout_squad', 1, x, y]),
-      ['scout_squad', 1, 5, 5], // next door only if this were an odd row
-      ['scout_squad', 2, 0, 0],
+      ...ring.map(([x, y]): Placement => ['featherweight_squad', 1, x, y]),
+      ['featherweight_squad', 1, 5, 5], // next door only if this were an odd row
+      ['featherweight_squad', 2, 0, 0],
     ], factory);
     for (const unit of units) unit.supply = 1;
     state.players[1].resources = 100000;
     gameEngine.endTurn();
     gameEngine.endTurn();
-    const full = unitRegistry.get('scout_squad')!.supply;
+    const full = unitRegistry.get('featherweight_squad')!.supply;
     expect(units.slice(0, 7).map(u => u.supply)).toEqual([full, full, full, full, full, full, 1]);
   });
 });
@@ -126,7 +126,7 @@ describe('loading maps', () => {
   async function load(...maps: unknown[]) {
     const files: Record<string, unknown> = {
       '/data/terrain/terrain.json': terrainData,
-      '/data/units/space_marines.json': unitData,
+      '/data/units/ballast.json': unitData,
       '/data/maps/index.json': maps.map((_, i) => `${i}.json`),
     };
     maps.forEach((map, i) => (files[`/data/maps/${i}.json`] = map));
@@ -135,7 +135,7 @@ describe('loading maps', () => {
   }
 
   it('accepts hex maps and maps without a gridType', async () => {
-    const hex = hexMap([['scout_squad', 1, 0, 0]]);
+    const hex = hexMap([['featherweight_squad', 1, 0, 0]]);
     const { gridType: _, ...plain } = { ...hex, id: 'plain' };
     expect(await load(hex, plain)).toEqual({ success: true, errors: [], warnings: [] });
     expect(mapRegistry.get('hex')?.gridType).toBe('hex');
@@ -146,17 +146,17 @@ describe('loading maps', () => {
     const { warnings } = await load(
       good,
       { ...good, id: 'typo', gridType: 'hexagon' },
-      { ...hexMap([['knight_questoris', 1, 2, 2]]), id: 'knights' },
-      { ...hexMap([['scout_squad', 1, 2, 2, 'top']]), id: 'scouts' },
-      { ...hexMap([['knight_questoris', 1, 2, 0, 'top']]), id: 'edge' },
-      { ...hexMap([['knight_questoris', 1, 2, 2, 'top']]), id: 'fine' }
+      { ...hexMap([['tollman', 1, 2, 2]]), id: 'giants' },
+      { ...hexMap([['featherweight_squad', 1, 2, 2, 'top']]), id: 'scouts' },
+      { ...hexMap([['tollman', 1, 2, 0, 'top']]), id: 'edge' },
+      { ...hexMap([['tollman', 1, 2, 2, 'top']]), id: 'fine' }
     );
     expect(warnings).toEqual([
       'typo: unknown gridType "hexagon"',
-      'knights: knight_questoris at (2,2) needs a corner, "top" or "bottom"',
-      "scouts: scout_squad at (2,2,top) can't have a corner",
-      'edge: unit knight_questoris at (2,0,top) goes off the map',
-      'edge: unit knight_questoris at (2,0,top) goes off the map',
+      'giants: tollman at (2,2) needs a corner, "top" or "bottom"',
+      "scouts: featherweight_squad at (2,2,top) can't have a corner",
+      'edge: unit tollman at (2,0,top) goes off the map',
+      'edge: unit tollman at (2,0,top) goes off the map',
     ]);
   });
 });
@@ -169,69 +169,69 @@ describe('three-hex units', () => {
   };
 
   it('flip from pointing down to pointing up, keeping two hexes', () => {
-    const { state, units: [knight] } = start([['knight_questoris', 1, 4, 4, 'top'], ['scout_squad', 2, 8, 8]]);
-    expect(keys(getUnitTiles(knight))).toEqual(['3,3', '4,3', '4,4']);
+    const { state, units: [giant] } = start([['tollman', 1, 4, 4, 'top'], ['featherweight_squad', 2, 8, 8]]);
+    expect(keys(getUnitTiles(giant))).toEqual(['3,3', '4,3', '4,4']);
     // One step down-right: out of the top-left hex, into the one right of the lowest
-    move(knight, [v(4, 3, 'bottom')]);
-    expect(knight.position).toEqual(v(4, 3, 'bottom'));
-    expect(keys(getUnitTiles(knight))).toEqual(['4,3', '4,4', '5,4']);
-    const held = state.map.flat().filter(t => t.content.type === 'unit' && t.content.unitId === knight.instanceId);
+    move(giant, [v(4, 3, 'bottom')]);
+    expect(giant.position).toEqual(v(4, 3, 'bottom'));
+    expect(keys(getUnitTiles(giant))).toEqual(['4,3', '4,4', '5,4']);
+    const held = state.map.flat().filter(t => t.content.type === 'unit' && t.content.unitId === giant.instanceId);
     expect(keys(held)).toEqual(['4,3', '4,4', '5,4']);
   });
 
   it('move one corner per point, each by a legal path', () => {
-    const { state, units: [knight] } = start([['knight_questoris', 1, 4, 4, 'top']]);
-    const reachable = getReachableTiles(knight, state);
+    const { state, units: [giant] } = start([['tollman', 1, 4, 4, 'top']]);
+    const reachable = getReachableTiles(giant, state);
     expect(reachable.every(r => r.corner)).toBe(true);
     expect(new Set(reachable.map(positionKey)).size).toBe(reachable.length);
     // Corners 1, 2, 3 and 4 steps away on an open board: 3 + 6 + 9 + 12
     expect(reachable).toHaveLength(30);
     for (const to of reachable) {
-      expect(isLegalPath(knight, findPath(knight, to, state)!, state), positionKey(to)).toBe(true);
+      expect(isLegalPath(giant, findPath(giant, to, state)!, state), positionKey(to)).toBe(true);
     }
-    expect(findPath(knight, v(6, 4, 'top'), state)).toHaveLength(4); // 2 hexes to the side
-    expect(isLegalPath(knight, [v(5, 4, 'top')], state)).toBe(false); // not an edge away
+    expect(findPath(giant, v(6, 4, 'top'), state)).toHaveLength(4); // 2 hexes to the side
+    expect(isLegalPath(giant, [v(5, 4, 'top')], state)).toBe(false); // not an edge away
   });
 
   it('follow the cursor from corner to corner', () => {
-    const { state, units: [knight] } = start([['knight_questoris', 1, 4, 4, 'top']]);
+    const { state, units: [giant] } = start([['tollman', 1, 4, 4, 'top']]);
     const path = [v(4, 3, 'bottom'), v(5, 4, 'top')];
-    expect(extendPath(knight, [path[0]], path[1], state)).toEqual(path);
-    expect(extendPath(knight, path, path[0], state)).toEqual([path[0]]);
+    expect(extendPath(giant, [path[0]], path[1], state)).toEqual(path);
+    expect(extendPath(giant, path, path[0], state)).toEqual([path[0]]);
     // The same tile's other corner is a different place
-    expect(extendPath(knight, path, v(4, 4, 'bottom'), state)).not.toEqual([]);
-    expect(extendPath(knight, path, knight.position, state)).toEqual([]);
+    expect(extendPath(giant, path, v(4, 4, 'bottom'), state)).not.toEqual([]);
+    expect(extendPath(giant, path, giant.position, state)).toEqual([]);
   });
 
   it('pay only for the hex they enter', () => {
     const terrain = Array.from({ length: 9 }, () => Array(9).fill('plains'));
     terrain[4][5] = 'lake'; // costs 2
-    const { state, units: [knight] } = start([['knight_questoris', 1, 4, 4, 'top']], { terrain });
-    expect(getPathCost(knight, [v(4, 3, 'bottom')], state)).toBe(2);
-    expect(getPathCost(knight, [v(4, 3, 'bottom'), v(5, 4, 'top')], state)).toBe(3); // keeps the lake
-    expect(getPathCost(knight, [v(3, 3, 'bottom')], state)).toBe(1);
+    const { state, units: [giant] } = start([['tollman', 1, 4, 4, 'top']], { terrain });
+    expect(getPathCost(giant, [v(4, 3, 'bottom')], state)).toBe(2);
+    expect(getPathCost(giant, [v(4, 3, 'bottom'), v(5, 4, 'top')], state)).toBe(3); // keeps the lake
+    expect(getPathCost(giant, [v(3, 3, 'bottom')], state)).toBe(1);
   });
 
   it('trample enemies they step over, and crush buildings they step on', () => {
-    const { state, units: [knight, enemy], buildings: [city] } = start(
-      [['knight_questoris', 1, 4, 4, 'top'], ['predator_tank', 2, 5, 4], ['scout_squad', 2, 8, 8]],
+    const { state, units: [giant, enemy], buildings: [city] } = start(
+      [['tollman', 1, 4, 4, 'top'], ['iron_sow', 2, 5, 4], ['featherweight_squad', 2, 8, 8]],
       { buildings: [{ buildingType: 'city', position: p(5, 2), owner: 2 }] });
     // Over the enemy at (5,4), then off it again onto the city at (5,2)
     const path = [v(4, 3, 'bottom'), v(5, 4, 'top'), v(5, 2, 'bottom')];
-    expect(isLegalPath(knight, path.slice(0, 2), state)).toBe(false); // can't stop on the enemy
-    move(knight, path);
-    expect(knight.position).toEqual(path[2]);
+    expect(isLegalPath(giant, path.slice(0, 2), state)).toBe(false); // can't stop on the enemy
+    move(giant, path);
+    expect(giant.position).toEqual(path[2]);
     expect(enemy.currentHp).toBe(enemy.maxHp - Math.round(enemy.maxHp * 0.1));
     expect(city.hp).toBe(city.maxHp - 2);
-    expect(knight.supply).toBe(60 - 3);
+    expect(giant.supply).toBe(60 - 3);
   });
 
   it('measure range from the nearest of their hexes', () => {
-    const { state, units: [knight] } = start([
-      ['knight_gallant', 1, 4, 4, 'top'], ['scout_squad', 2, 5, 4], ['scout_squad', 2, 2, 3], ['scout_squad', 2, 6, 4],
+    const { state, units: [giant] } = start([
+      ['sexton', 1, 4, 4, 'top'], ['featherweight_squad', 2, 5, 4], ['featherweight_squad', 2, 2, 3], ['featherweight_squad', 2, 6, 4],
     ]);
-    const sword = unitRegistry.get('knight_gallant')!.weapons.special!;
-    expect(keys(getValidTargets(knight, sword, knight.position, state).map(u => u.position))).toEqual(['2,3', '5,4']);
+    const sword = unitRegistry.get('sexton')!.weapons.special!;
+    expect(keys(getValidTargets(giant, sword, giant.position, state).map(u => u.position))).toEqual(['2,3', '5,4']);
   });
 });
 
@@ -272,7 +272,7 @@ describe('the Strider', () => {
     const terrain = Array.from({ length: 9 }, () => Array(9).fill('plains'));
     terrain[4][5] = 'river';
     terrain[4][6] = 'mountain';
-    const { state, units: [strider, tank] } = start([['strider', 1, 4, 4], ['predator_tank', 1, 4, 5]], { terrain });
+    const { state, units: [strider, tank] } = start([['strider', 1, 4, 4], ['iron_sow', 1, 4, 5]], { terrain });
     expect(getPathCost(strider, [p(5, 4), p(6, 4)], state)).toBe(3);
     expect(getPathCost(tank, [p(5, 4)], state)).toBeNull();
   });

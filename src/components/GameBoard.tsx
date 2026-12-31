@@ -861,7 +861,7 @@ function ActionPanel({
     
     for (const building of state.buildings.values()) {
       if (building.owner === selectedUnit.owner) continue;
-      // Skip buildings an enemy Knight is standing on (capture blocked)
+      // Skip buildings an enemy Giant is standing on (capture blocked)
       if (gameEngine.isCaptureBlocked(building.id, selectedUnit.owner)) continue;
       
       const isAdjacent = isUnitAdjacentToBuilding(selectedUnit, building, state.grid);
@@ -926,6 +926,9 @@ function ActionPanel({
 }
 
 const BUILD_PANEL_WIDTH = 230;
+/** Height of one unit in the build list, with its gap, and of everything around the list */
+const BUILD_OPTION_HEIGHT = 40;
+const BUILD_PANEL_EXTRA_HEIGHT = 100;
 
 function BuildingActionPanel({
   building,
@@ -958,7 +961,10 @@ function BuildingActionPanel({
     panelLeft = buildingScreenX - panelWidth - offset;
   }
 
-  const panelTop = buildingScreenY;
+  // The panel is centred on the building: push it down if a long build list
+  // would run off the top of the board
+  const panelHeight = options.length * BUILD_OPTION_HEIGHT + BUILD_PANEL_EXTRA_HEIGHT;
+  const panelTop = options.length > 0 ? Math.max(buildingScreenY, panelHeight / 2) : buildingScreenY;
 
   const handleCancel = () => {
     if (isPlacing) {

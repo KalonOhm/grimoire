@@ -1,7 +1,7 @@
 // Choosing a weapon (Tab) and the threat area shown while picking a move
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import terrainData from '../../data/terrain/terrain.json';
-import unitData from '../../data/units/space_marines.json';
+import unitData from '../../data/units/ballast.json';
 import { getThreatTiles, getThreatenedTargets, weaponChoices } from './combat';
 import { gameEngine } from './engine';
 import { positionKey, positionsInRange } from './grid';
@@ -48,8 +48,8 @@ describe.each(['hex', 'square'] as const)('threat area on %s', gridType => {
   };
 
   it('reaches move + range for weapons that fire after moving', () => {
-    // Intercessors: move 3, knife 1, bolter 1-2 (both fire after moving)
-    const { state, units: [unit] } = start([['intercessor_squad', 1, 7, 7]], gridType);
+    // Plumbliners: move 3, spike 1, rifle 1-2 (both fire after moving)
+    const { state, units: [unit] } = start([['plumbliner_squad', 1, 7, 7]], gridType);
     const reach = getReachableTiles(unit, state);
     expect(keys(getThreatTiles(unit, reach, state))).toEqual(ring(0, 5, state));
     expect(keys(getThreatTiles(unit, reach, state, 'auxiliary'))).toEqual(ring(0, 4, state));
@@ -57,16 +57,16 @@ describe.each(['hex', 'square'] as const)('threat area on %s', gridType => {
   });
 
   it('reaches only from where artillery stands, outside its minimum range', () => {
-    // Whirlwind: missiles 3-5 can't fire after moving; crew bolter 1 can
-    const { state, units: [unit] } = start([['whirlwind_tank', 1, 7, 7]], gridType);
+    // Old Cough: missiles 3-5 can't fire after moving; crew gun 1 can
+    const { state, units: [unit] } = start([['old_cough', 1, 7, 7]], gridType);
     const reach = getReachableTiles(unit, state);
     expect(keys(getThreatTiles(unit, reach, state, 'special'))).toEqual(ring(3, 5, state));
-    const move = unitRegistry.get('whirlwind_tank')!.movement.points;
+    const move = unitRegistry.get('old_cough')!.movement.points;
     expect(keys(getThreatTiles(unit, reach, state, 'auxiliary'))).toEqual(ring(0, move + 1, state));
   });
 
   it('drops weapons that are out of ammo', () => {
-    const { state, units: [unit] } = start([['intercessor_squad', 1, 7, 7]], gridType);
+    const { state, units: [unit] } = start([['plumbliner_squad', 1, 7, 7]], gridType);
     unit.ammo = 0;
     const reach = getReachableTiles(unit, state);
     expect(keys(getThreatTiles(unit, reach, state, 'special'))).toEqual([]);
@@ -76,27 +76,27 @@ describe.each(['hex', 'square'] as const)('threat area on %s', gridType => {
 
 describe('threatened targets', () => {
   it('lists visible enemies in the threat area that the weapon can damage', () => {
-    // Intercessor threat reaches 5 tiles; its weapons can't hurt aircraft
+    // Plumbliner threat reaches 5 tiles; its weapons can't hurt aircraft
     const { state, units: [unit, near, far, flyer] } = start([
-      ['intercessor_squad', 1, 7, 7],
-      ['scout_squad', 2, 12, 7], // 5 away
-      ['scout_squad', 2, 13, 7], // 6 away
-      ['stormtalon_gunship', 2, 11, 7],
+      ['plumbliner_squad', 1, 7, 7],
+      ['featherweight_squad', 2, 12, 7], // 5 away
+      ['featherweight_squad', 2, 13, 7], // 6 away
+      ['thrown_anvil', 2, 11, 7],
     ]);
     const reach = getReachableTiles(unit, state);
     const ids = (choice?: 'auxiliary' | 'special') =>
       getThreatenedTargets(unit, reach, state, choice).map(u => u.instanceId);
     expect(ids()).toEqual([near.instanceId]);
-    expect(ids('auxiliary')).toEqual([]); // the knife only reaches 4
+    expect(ids('auxiliary')).toEqual([]); // the spike only reaches 4
     expect(ids()).not.toContain(far.instanceId);
     expect(ids()).not.toContain(flyer.instanceId);
   });
 
   it('counts artillery targets only from where it stands', () => {
     const { state, units: [unit, inRing, tooClose] } = start([
-      ['whirlwind_tank', 1, 7, 7],
-      ['scout_squad', 2, 11, 7], // 4 away: missile range
-      ['scout_squad', 2, 8, 7], // next door: too close for missiles
+      ['old_cough', 1, 7, 7],
+      ['featherweight_squad', 2, 11, 7], // 4 away: missile range
+      ['featherweight_squad', 2, 8, 7], // next door: too close for missiles
     ]);
     const reach = getReachableTiles(unit, state);
     const ids = getThreatenedTargets(unit, reach, state, 'special').map(u => u.instanceId);
@@ -107,7 +107,7 @@ describe('threatened targets', () => {
 
 describe('choosing a weapon', () => {
   it('cycles auto, then each weapon, both ways, and starts on auto for each selection', () => {
-    const { state, units: [unit] } = start([['intercessor_squad', 1, 7, 7]]);
+    const { state, units: [unit] } = start([['plumbliner_squad', 1, 7, 7]]);
     gameEngine.selectUnit(unit.instanceId);
     expect(state.weaponChoice).toBe('auto');
     const seen = [];
@@ -127,20 +127,20 @@ describe('choosing a weapon', () => {
   });
 
   it('only offers weapons that can fire now', () => {
-    const { units: [intercessor, whirlwind] } = start([
-      ['intercessor_squad', 1, 7, 7],
-      ['whirlwind_tank', 1, 3, 3],
+    const { units: [plumbliners, cough] } = start([
+      ['plumbliner_squad', 1, 7, 7],
+      ['old_cough', 1, 3, 3],
     ]);
-    intercessor.ammo = 0;
-    expect(weaponChoices(intercessor)).toEqual(['auto']); // only the knife left
-    expect(weaponChoices(whirlwind)).toEqual(['auto', 'auxiliary', 'special']);
-    whirlwind.hasMoved = true;
-    expect(weaponChoices(whirlwind)).toEqual(['auto']); // missiles can't fire after moving
+    plumbliners.ammo = 0;
+    expect(weaponChoices(plumbliners)).toEqual(['auto']); // only the spike left
+    expect(weaponChoices(cough)).toEqual(['auto', 'auxiliary', 'special']);
+    cough.hasMoved = true;
+    expect(weaponChoices(cough)).toEqual(['auto']); // missiles can't fire after moving
   });
 
   it('attacks with the chosen weapon instead of the auto pick', () => {
-    // Next to enemy infantry, auto saves ammo with the knife
-    const auto = start([['intercessor_squad', 1, 7, 7], ['intercessor_squad', 2, 8, 7]]);
+    // Next to enemy infantry, auto saves ammo with the spike
+    const auto = start([['plumbliner_squad', 1, 7, 7], ['plumbliner_squad', 2, 8, 7]]);
     const full = auto.units[0].ammo;
     gameEngine.selectUnit(auto.units[0].instanceId);
     gameEngine.showAttackPreviewFromCurrent();
@@ -148,8 +148,8 @@ describe('choosing a weapon', () => {
     expect(auto.units[0].ammo).toBe(full);
     const knifeDamage = auto.units[1].maxHp - auto.units[1].currentHp;
 
-    // Choosing the bolter spends ammo and hits harder
-    const manual = start([['intercessor_squad', 1, 7, 7], ['intercessor_squad', 2, 8, 7]]);
+    // Choosing the rifle spends ammo and hits harder
+    const manual = start([['plumbliner_squad', 1, 7, 7], ['plumbliner_squad', 2, 8, 7]]);
     gameEngine.selectUnit(manual.units[0].instanceId);
     gameEngine.cycleWeapon();
     gameEngine.cycleWeapon();
@@ -161,20 +161,20 @@ describe('choosing a weapon', () => {
   });
 
   it('limits attack targets to the chosen weapon, and does nothing for a target it cannot reach', () => {
-    // Enemy two tiles away: only the bolter reaches it
-    const { state, units: [unit, enemy] } = start([['intercessor_squad', 1, 7, 7], ['scout_squad', 2, 9, 7]]);
+    // Enemy two tiles away: only the rifle reaches it
+    const { state, units: [unit, enemy] } = start([['plumbliner_squad', 1, 7, 7], ['featherweight_squad', 2, 9, 7]]);
     gameEngine.selectUnit(unit.instanceId);
     gameEngine.showAttackPreviewFromCurrent();
     expect(state.attackPreview?.targets.map(t => t.unitId)).toEqual([enemy.instanceId]);
 
-    gameEngine.cycleWeapon(); // knife
+    gameEngine.cycleWeapon(); // spike
     expect(state.phase).toBe('ACTION_PREVIEW_ATTACK_FROM_CURRENT'); // stays open to Tab back
     expect(state.attackPreview?.targets).toEqual([]);
     gameEngine.executeAttack(enemy.instanceId);
     expect(enemy.currentHp).toBe(enemy.maxHp);
     expect(unit.hasActed).toBe(false);
 
-    gameEngine.cycleWeapon(); // bolter
+    gameEngine.cycleWeapon(); // rifle
     expect(state.attackPreview?.targets.map(t => t.unitId)).toEqual([enemy.instanceId]);
   });
 });

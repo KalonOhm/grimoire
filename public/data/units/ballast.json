@@ -1,8 +1,8 @@
 [
   {
-    "id": "intercessor_squad",
-    "name": "Intercessor Squad",
-    "faction": "space_marines",
+    "id": "plumbliner_squad",
+    "name": "Plumbliners",
+    "faction": "ballast",
     "category": "infantry",
     "cost": 1500,
     "roster": {
@@ -22,7 +22,7 @@
     "transport_tags_allowed": ["transport_infantry_light", "transport_infantry_heavy", "drop_pod"],
     "weapons": {
       "auxiliary": {
-        "name": "Combat Knife",
+        "name": "Trench Spike",
         "uses_ammo": false,
         "min_range": 1,
         "max_range": 1,
@@ -40,7 +40,7 @@
         }
       },
       "special": {
-        "name": "Bolter",
+        "name": "Rivet Rifle",
         "uses_ammo": true,
         "min_range": 1,
         "max_range": 2,
@@ -58,12 +58,13 @@
         }
       }
     },
-    "sprite": "intercessor_squad"
+    "sprite": "plumbliner_squad",
+    "label": "Pl"
   },
   {
-    "id": "assault_jump_squad",
-    "name": "Assault Jump Squad",
-    "faction": "space_marines",
+    "id": "hurled_squad",
+    "name": "The Hurled",
+    "faction": "ballast",
     "category": "infantry",
     "cost": 1800,
     "roster": {
@@ -83,7 +84,7 @@
     "transport_tags_allowed": ["transport_infantry_heavy", "drop_pod"],
     "weapons": {
       "auxiliary": {
-        "name": "Astartes Chainsword",
+        "name": "Drop Hammer",
         "uses_ammo": false,
         "min_range": 1,
         "max_range": 1,
@@ -101,7 +102,7 @@
         }
       },
       "special": {
-        "name": "Heavy Bolt Pistol",
+        "name": "Rivet Pistol",
         "uses_ammo": true,
         "min_range": 1,
         "max_range": 1,
@@ -119,12 +120,13 @@
         }
       }
     },
-    "sprite": "assault_jump_squad"
+    "sprite": "hurled_squad",
+    "label": "Hu"
   },
   {
-    "id": "predator_tank",
-    "name": "Predator",
-    "faction": "space_marines",
+    "id": "iron_sow",
+    "name": "Iron Sow",
+    "faction": "ballast",
     "category": "vehicle",
     "cost": 4000,
     "roster": {
@@ -149,7 +151,7 @@
     "transport_tags_allowed": [],
     "weapons": {
       "auxiliary": {
-        "name": "Storm Bolter",
+        "name": "Hatch Gun",
         "uses_ammo": false,
         "min_range": 1,
         "max_range": 1,
@@ -167,7 +169,7 @@
         }
       },
       "special": {
-        "name": "Predator Autocannon",
+        "name": "Tusk Cannon",
         "uses_ammo": true,
         "min_range": 1,
         "max_range": 2,
@@ -185,12 +187,13 @@
         }
       }
     },
-    "sprite": "predator_tank"
+    "sprite": "iron_sow",
+    "label": "So"
   },
   {
-    "id": "whirlwind_tank",
-    "name": "Whirlwind",
-    "faction": "space_marines",
+    "id": "old_cough",
+    "name": "Old Cough",
+    "faction": "ballast",
     "category": "vehicle",
     "cost": 6000,
     "roster": {
@@ -215,7 +218,7 @@
     "transport_tags_allowed": [],
     "weapons": {
       "auxiliary": {
-        "name": "Crew Bolter",
+        "name": "Crew Gun",
         "uses_ammo": false,
         "min_range": 1,
         "max_range": 1,
@@ -233,7 +236,7 @@
         }
       },
       "special": {
-        "name": "Castellan Missiles",
+        "name": "Slag Mortars",
         "uses_ammo": true,
         "min_range": 3,
         "max_range": 5,
@@ -251,12 +254,13 @@
         }
       }
     },
-    "sprite": "whirlwind_tank"
+    "sprite": "old_cough",
+    "label": "Co"
   },
   {
-    "id": "scout_squad",
-    "name": "Scout Squad",
-    "faction": "space_marines",
+    "id": "featherweight_squad",
+    "name": "Featherweights",
+    "faction": "ballast",
     "category": "infantry",
     "cost": 800,
     "roster": {
@@ -276,7 +280,7 @@
     "transport_tags_allowed": ["transport_infantry_light"],
     "weapons": {
       "auxiliary": {
-        "name": "Combat Blade",
+        "name": "Shiv",
         "uses_ammo": false,
         "min_range": 1,
         "max_range": 1,
@@ -294,7 +298,7 @@
         }
       },
       "special": {
-        "name": "Bolt Pistol",
+        "name": "Snub Pistol",
         "uses_ammo": true,
         "min_range": 1,
         "max_range": 1,
@@ -312,12 +316,13 @@
         }
       }
     },
-    "sprite": "scout_squad"
+    "sprite": "featherweight_squad",
+    "label": "Fe"
   },
   {
-    "id": "stormtalon_gunship",
-    "name": "Stormtalon Gunship",
-    "faction": "space_marines",
+    "id": "thrown_anvil",
+    "name": "Thrown Anvil",
+    "faction": "ballast",
     "category": "aircraft",
     "cost": 5500,
     "roster": {
@@ -342,7 +347,7 @@
     "transport_tags_allowed": [],
     "weapons": {
       "auxiliary": {
-        "name": "Twin-linked Bolter",
+        "name": "Chin Guns",
         "uses_ammo": false,
         "min_range": 1,
         "max_range": 1,
@@ -360,7 +365,7 @@
         }
       },
       "special": {
-        "name": "Stormcaller Missiles",
+        "name": "Spite Rockets",
         "uses_ammo": true,
         "min_range": 1,
         "max_range": 3,
@@ -378,13 +383,14 @@
         }
       }
     },
-    "sprite": "stormtalon_gunship"
+    "sprite": "thrown_anvil",
+    "label": "An"
   },
   {
-    "id": "knight_questoris",
-    "name": "Knight Questoris",
+    "id": "tollman",
+    "name": "Tollman",
     "cost": 16000,
-    "faction": "space_marines",
+    "faction": "ballast",
     "category": "vehicle",
     "keywords": ["titanic", "strides"],
     "roster": {
@@ -409,7 +415,7 @@
     "transport_tags_allowed": [],
     "weapons": {
       "auxiliary": {
-        "name": "Titanic Feet",
+        "name": "Great Feet",
         "uses_ammo": false,
         "min_range": 1,
         "max_range": 1,
@@ -429,7 +435,7 @@
         }
       },
       "special": {
-        "name": "Rapid-fire Battle Cannon",
+        "name": "Toll Cannon",
         "uses_ammo": true,
         "min_range": 2,
         "max_range": 4,
@@ -448,17 +454,17 @@
         }
       }
     },
-    "sprite": "knight_questoris",
+    "sprite": "tollman",
     "footprint": "trihex",
     "trample_damage_pct": 10,
     "crush_damage": 2,
-    "label": "KQ"
+    "label": "To"
   },
   {
-    "id": "knight_gallant",
-    "name": "Knight Gallant",
+    "id": "sexton",
+    "name": "Sexton",
     "cost": 15000,
-    "faction": "space_marines",
+    "faction": "ballast",
     "category": "vehicle",
     "keywords": ["titanic", "strides"],
     "roster": {
@@ -483,7 +489,7 @@
     "transport_tags_allowed": [],
     "weapons": {
       "auxiliary": {
-        "name": "Ironstorm Missile Pod",
+        "name": "Flare Rack",
         "uses_ammo": false,
         "min_range": 1,
         "max_range": 3,
@@ -502,7 +508,7 @@
         }
       },
       "special": {
-        "name": "Reaper Chainsword",
+        "name": "Bucket Wheel",
         "uses_ammo": false,
         "min_range": 1,
         "max_range": 1,
@@ -522,16 +528,16 @@
         }
       }
     },
-    "sprite": "knight_gallant",
+    "sprite": "sexton",
     "footprint": "trihex",
     "trample_damage_pct": 10,
     "crush_damage": 2,
-    "label": "KG"
+    "label": "Se"
   },
   {
     "id": "strider",
     "name": "Strider",
-    "faction": "unaligned",
+    "faction": "ballast",
     "category": "vehicle",
     "cost": 4500,
     "roster": {
@@ -600,7 +606,7 @@
   {
     "id": "bastion",
     "name": "Bastion",
-    "faction": "unaligned",
+    "faction": "ballast",
     "category": "vehicle",
     "keywords": [
       "titanic"

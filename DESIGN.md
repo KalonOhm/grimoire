@@ -1,8 +1,8 @@
-# GrimWars: Dark Future - Design Document
+# Grave Tonnage - Design Document
 
 ## Overview
 
-GrimWars: Dark Future is a turn-based tactical strategy game inspired by Advance Wars, Wargroove, and Warhammer 40k. The game is being built as a solo indie project with the goal of creating a modular, data-driven engine that allows for easy expansion of new factions and content.
+Grave Tonnage is a turn-based tactical strategy game in the tradition of Advance Wars and Wargroove, set in an original sci-fi world where weight is the thing worth fighting over (see WORLD.md). The game is being built as a solo indie project with the goal of creating a modular, data-driven engine that allows for easy expansion of new factions and content.
 
 ## Technology Stack
 
@@ -165,15 +165,15 @@ interface UnitDefinition {
 
 ### Armor Classes
 
-- `light_infantry` - Guardsmen, Cultists
-- `heavy_infantry` - Intercessors, Ork Boyz
-- `super_heavy_infantry` - Terminators, Meganobz
-- `mounted` - Outriders, Windriders
-- `light_vehicle` - Land Speeders, Sentinels
-- `medium_vehicle` - Rhinos, Dreadnoughts, Chimeras
-- `heavy_vehicle` - Land Raiders, Predators, Leman Russ
+- `light_infantry` - Featherweights
+- `heavy_infantry` - Plumbliners, the Hurled
+- `super_heavy_infantry` - (none yet)
+- `mounted` - Bikes and skimmers (none yet)
+- `light_vehicle` - Jeeps and light skimmers (none yet)
+- `medium_vehicle` - Old Cough, Strider
+- `heavy_vehicle` - Iron Sow, Bastion, giants
 - `fortification` - Buildings, Bunkers, HQs
-- `aircraft` - Stormravens, Dakkajets
+- `aircraft` - Thrown Anvil
 
 ## Movement System
 
@@ -184,7 +184,7 @@ interface UnitDefinition {
 - Ground units can pass through friendly units (infantry, mounted)
 - Hover units can path through enemies
 - Vehicle/monster cannot pass through each other
-- Enemy ground units block all ground units, including vehicles and monsters (exceptions: jump/hover units, and infantry/mounted passing a Knight). Knights step over everything
+- Enemy ground units block all ground units, including vehicles and monsters (exceptions: jump/hover units, and infantry/mounted passing a Giant). Giants step over everything
 - Aircraft may move over all except enemy aircraft
 - Fly/hover can fly over buildings
 
@@ -222,7 +222,7 @@ Agreed in planning. Done so far: the `grid.ts` extraction and its unit tests (Ro
 | Example unit | Footprint | Movement | Keywords |
 |---|---|---|---|
 | Strider (light walker) | single | `mech` | - |
-| Knight Questoris / Gallant | trihex | `titanic_walker` | titanic, strides |
+| Tollman / Sexton | trihex | `titanic_walker` | titanic, strides |
 | Bastion (super-heavy tank) | trihex | `tread` | titanic |
 | Colossus (largest walker) | flower | `titanic_walker` | titanic, strides |
 
@@ -236,7 +236,7 @@ Implemented in Roadmap Phase 2 (`movement.ts`, tests in `movement.test.ts`).
 - **Plans use player knowledge**: hidden enemies are treated as empty ground.
 - **Cursor-trail paths**: the path follows the cursor. Re-entering a hex on the path trims back to it; an adjacent affordable hex is appended; otherwise the cheapest path from the current end (keeping the prefix) is used, falling back to the cheapest path from the unit. A plain click still gives the cheapest path.
 - **The engine validates and walks exactly the submitted path** (adjacent steps, within budget, legal on known information), so a future AI or network opponent can't submit an illegal path.
-- **Ambush = a step that `canPassThrough` forbids on the real board.** One rule set serves planning (known board) and execution (real board). As a consequence, aircraft are only ambushed by hidden enemy aircraft, and jump/hover units pass over hidden ground units. Supply is charged only for steps actually taken, and an ambushed unit's turn ends. A unit whose landing spot holds a hidden enemy it may pass over (jump, flying, Knights) stops short without being ambushed.
+- **Ambush = a step that `canPassThrough` forbids on the real board.** One rule set serves planning (known board) and execution (real board). As a consequence, aircraft are only ambushed by hidden enemy aircraft, and jump/hover units pass over hidden ground units. Supply is charged only for steps actually taken, and an ambushed unit's turn ends. A unit whose landing spot holds a hidden enemy it may pass over (jump, flying, Giants) stops short without being ambushed.
 - Footprint units use the same trail logic over anchor positions (adjacent vertex for tri-hex, adjacent centre hex for flower).
 
 ### Rendering
