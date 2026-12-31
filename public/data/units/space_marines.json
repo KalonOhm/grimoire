@@ -385,7 +385,8 @@
     "name": "Knight Questoris",
     "cost": 16000,
     "faction": "space_marines",
-    "category": "titanic",
+    "category": "vehicle",
+    "keywords": ["titanic", "strides"],
     "roster": {
       "model_count": 1,
       "hp_per_model": 200
@@ -399,7 +400,7 @@
     "armor": "heavy_vehicle",
     "movement": {
       "points": 4,
-      "type": "titanic"
+      "type": "titanic_walker"
     },
     "vision": 3,
     "supply": 60,
@@ -448,7 +449,7 @@
       }
     },
     "sprite": "knight_questoris",
-    "footprint": 2,
+    "footprint": "trihex",
     "trample_damage_pct": 10,
     "crush_damage": 2,
     "label": "KQ"
@@ -458,7 +459,8 @@
     "name": "Knight Gallant",
     "cost": 15000,
     "faction": "space_marines",
-    "category": "titanic",
+    "category": "vehicle",
+    "keywords": ["titanic", "strides"],
     "roster": {
       "model_count": 1,
       "hp_per_model": 200
@@ -472,7 +474,7 @@
     "armor": "heavy_vehicle",
     "movement": {
       "points": 5,
-      "type": "titanic"
+      "type": "titanic_walker"
     },
     "vision": 3,
     "supply": 60,
@@ -521,7 +523,7 @@
       }
     },
     "sprite": "knight_gallant",
-    "footprint": 2,
+    "footprint": "trihex",
     "trample_damage_pct": 10,
     "crush_damage": 2,
     "label": "KG"

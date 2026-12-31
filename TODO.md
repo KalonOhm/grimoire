@@ -43,14 +43,14 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [x] The planned path is a wide, slightly see-through pale arrow, from the unit through every step to the destination (`MoveArrow` in GameBoard.tsx). It replaces the white dots, which were hard to see on the pale stripes
 
 ### Phase 5 - Size classes & footprints
-- [ ] Split today's `titanic` bundle: `footprint` (`single` / `trihex` / `flower`), `movement.type` (rename `titanic` → `titanic_walker`), `category`, and `keywords`
-- [ ] `titanic` keyword: can't hide in forest/ruins, fully revealed if any covered hex is seen, crushes buildings, infantry/mounted/jump/hover pass through
-- [ ] `strides` keyword (walkers): steps over units and tramples them
-- [ ] Tri-hex (Questoris/Gallant-class): occupies the 3 hexes around a vertex, moves vertex to vertex, each step enters 1 new hex; needs its own movement-point scale
+- [x] Split the old `titanic` bundle: `footprint` (`single` / `trihex`; `flower` comes with its first unit), `movement.type` (`titanic` → `titanic_walker`), `category` (Knights are now `vehicle`) and `keywords`. On square maps `trihex` is still the 2x2 block. Rules tested in `titanic.test.ts`
+- [x] `titanic` keyword: can't hide in forest/ruins, fully revealed if any covered hex is seen, crushes buildings, infantry/mounted/jump/hover pass through
+- [x] `strides` keyword (walkers): steps over units and tramples them
+- [ ] Tri-hex (Questoris/Gallant-class): occupies the 3 hexes around a vertex, moves vertex to vertex, each step leaves 1 hex, enters 1 and keeps 2, so the triangle flips between point-down and point-up. Keep the current movement points (Questoris 4, Gallant 5, about 2 hexes): they should feel chunky. The move arrow runs corner to corner and needs a smaller head for ~37px steps; the ghost triangle flips with the cursor
 - [ ] Flower (Titan-class): centre hex + ring of 6, moves by centre hex, each step enters 3 new hexes and costs the worst of them; needs bigger maps
-- [ ] Armigers as `single` footprint, `mech` movement, no titanic keyword
-- [ ] Baneblade-type: `trihex`, `tread`, `titanic` but not `strides` - decide how a 3-hex non-strider pushes past units (suggested: can't enter enemy-held hexes, friendly infantry can pass)
-- [ ] One test flower unit
+- [ ] Strider (light walker): `single` footprint, `mech` movement, no titanic keyword
+- [ ] Bastion (super-heavy tank): `trihex`, `tread`, `titanic` but not `strides`. The rules are in and tested: enemy-held hexes and friendly vehicles block it, it passes friendly infantry (and they pass it), it crushes buildings and can be ambushed. Needs the unit itself
+- [ ] Colossus: one test flower unit
 
 ### Phase 6 - Hex test map & balance
 - [x] One small hex test map: Hex Proving Grounds (`hex_range.json`, 15x9) - armies left and right, mirrored across a river with a bridge, fog off
@@ -58,6 +58,17 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 - [ ] Balance pass: hex areas are ~50% larger than square diamonds at the same radius - trim movement points, ranges, vision (mountain +3 bonus especially)
 - [ ] Re-author The Crucible for hexes later, once the concept feels right (auto-converted maps look sheared)
 - [ ] Explore hex tactics: zone of control, flanking/support bonuses
+
+### Own identity - from "Advance Wars 40k" to loosely inspired grimdark
+The game needs its own world, names and look before it is shared. Names saved so far:
+- **Strider** - light walker, 1 hex
+- **Bastion** - super-heavy tank, 3 hexes
+- **Colossus** - the largest walker, 7 hexes
+
+- [ ] Collect more name ideas here: the game itself, factions, the 3-hex walkers, infantry, tanks, aircraft, weapons
+- [ ] Give every current unit and weapon an original name and design (the whole roster in `space_marines.json` uses Warhammer 40k names or close to it), along with the faction id, the file name and the ids used in maps and tests
+- [ ] Replace the 40k examples in the docs and in the armor-class comments in `types.ts`
+- [ ] New units get original names from the start
 
 ### Standalone systemic fixes (any time, independent of the phases)
 - [ ] One `getBaseDamage(weapon, armor)` replacing the 5 copied `damage_vs_armor` lookups (combat.ts 117/142/187/381, engine.ts 1493), then armor-class fallbacks (`titanic → heavy_vehicle`, `heavy_aircraft → aircraft`) → unblocks the aircraft split and titanic armor class without touching every weapon
@@ -112,7 +123,7 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 
 ## Titanic Units (Knights)
 - [x] 2x2 footprint: position is the top-left tile, moves by its centre vertex (UI snaps the cursor to tile corners)
-- [x] Each step enters two new tiles: both must be passable for `titanic`; step costs the worse of the two
+- [x] Each step enters two new tiles: both must be passable for `titanic_walker`; step costs the worse of the two
 - [x] Steps over any unit (friend or enemy) and walks through / stops on buildings ("Godzilla" rule); can only stop where its 4 tiles have no other units
 - [x] Crush: every building a Knight walks through or lands on takes a flat `crush_damage` (2 HP), once per move - including your own. Non-HQ buildings at 0 HP are wrecked into ruins; an HQ at 0 HP loses the game. Building HP: city 10, factory 15, HQ 20 (double a city)
 - [x] Out of action: a building with a Knight standing on it at its owner's turn start earns no income and can't build for that whole turn (even if the Knight then leaves). Crushing your own building on your turn stops it building for the rest of the turn (income already collected is kept); crushing an enemy's puts it out of action on their next turn. Shown as ⚒ on the building and "Out of action" in the hover panel
@@ -147,9 +158,9 @@ Design rationale lives in DESIGN.md → "Planned Direction". Philosophy: make it
 ## Advanced Terrain
 - [ ] Passable-for-air terrain (fly OVER, can't land) - already supported by `pass_only`, just needs a terrain entry
 - [x] Water tiers: shallows (blocks tread/tire; foot, mech, titanic wade), river (like shallows but mech 2, mount 3), lake (old "water"; titanic wade at 2, amphibious/hover/fly/naval OK), abyssal (only hover, fly, naval)
-- [x] New movement types: `jump` (jump packs - Assault Jump Squad), `titanic` (Knights etc.), `amphibious` (amphibious vehicles). `hover` is now for hovercraft/skimmers that can hold position over abyssal water.
+- [x] New movement types: `jump` (jump packs - Assault Jump Squad), `titanic_walker` (Knights etc.), `amphibious` (amphibious vehicles). `hover` is now for hovercraft/skimmers that can hold position over abyssal water.
 - [x] `pass_only` terrain field: movement types that can cross a tile but not end there. Jump packs can cross lake/abyssal but must land on solid ground or shallows.
-- [ ] No units use `hover`, `mech`, `amphibious` or `naval` yet - add walkers / skimmers / amphibious craft to exercise them (`titanic` is now used by the Knights)
+- [ ] No units use `hover`, `mech`, `amphibious` or `naval` yet - add walkers / skimmers / amphibious craft to exercise them (`titanic_walker` is now used by the Knights)
 - [ ] Decide defense values for units standing in water (shallows -10, river -20, lake/abyssal 0 for now - e.g. should a Knight wading in a lake be easier to hit?)
 - [x] Proving Grounds has a water lane (shallows, lake, abyssal) on the right edge
 - [x] apply flyover to all buildings - works for assault jump squad (hover movement)

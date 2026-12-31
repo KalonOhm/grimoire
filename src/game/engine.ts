@@ -20,10 +20,10 @@ import {
   CombatPreview,
 } from './types';
 import { eventBus } from './events';
-import { unitRegistry, initializeArmorClasses } from './registry';
-import { getReachableTiles, getBlockedTiles, findPath, extendPath, isLegalPath, walkPath, canEndMoveOn, WalkResult } from './movement';
-import { getUnitSize, getFootprintTiles, placeUnitOnMap, clearUnitFromMap, isUnitAdjacentToBuilding, unitDistance, buildingAtTile, titanOnBuilding } from './footprint';
-import { distance, gridOf, neighbors, positionKey } from './grid';
+import { unitHasKeyword, unitRegistry, initializeArmorClasses } from './registry';
+import { getReachableTiles, getBlockedTiles, findPath, extendPath, isLegalPath, walkPath, canEndMoveOn } from './movement';
+import { getUnitSize, getUnitTiles, getEnteredTiles, placeUnitOnMap, clearUnitFromMap, isUnitAdjacentToBuilding, unitDistance, buildingAtTile, titanOnBuilding } from './footprint';
+import { distance, gridOf, neighbors } from './grid';
 import { calculateDamage, canRetaliate, getBestRetaliationWeapon, getBestWeaponForTarget, getAllValidTargetsInRange, weaponChoices } from './combat';
 import { updateVision } from './vision';
 
@@ -169,9 +169,8 @@ export function createInitialState(mapData: MapData): GameState {
 
     units.set(instanceId, unit);
 
-    // Mark every tile the unit covers (4 for titanic units)
-    const size = definition.footprint ?? 1;
-    for (const t of getFootprintTiles(unitData.position, size)) {
+    // Mark every tile the unit covers
+    for (const t of getUnitTiles(unit)) {
       if (map[t.y] && map[t.y][t.x]) {
         map[t.y][t.x].content = { type: 'unit', unitId: instanceId };
       }
@@ -646,7 +645,7 @@ class GameEngine {
         let reason: string | null = null;
         if (building.owner !== this.state!.activePlayer) {
           reason = 'Not your building';
-        } else if ((definition.footprint ?? 1) > 1) {
+        } else if ((definition.footprint ?? 'single') !== 'single') {
           reason = 'Too large for a factory';
         } else if (building.busy) {
           reason = 'Out of action (Knight damage)';
@@ -859,20 +858,31 @@ class GameEngine {
 
     if (!isLegalPath(unit, path, this.state)) return;
 
+    const definition = unitRegistry.get(unit.definitionId);
+    if (!definition) return;
+
     const walk = walkPath(unit, path, this.state);
-
-    if (getUnitSize(unit) > 1) {
-      this.executeFootprintMove(unit, walk);
-      return;
-    }
-
     const oldPosition = { ...unit.position };
+
+    // Units that stride trample what they step over; titanic units crush buildings
+    const stepped = this.getSteppedOn(unit, walk.steps);
+    const killed = unitHasKeyword(unit, 'strides')
+      ? this.trampleUnits(unit, stepped.unitIds, definition.trample_damage_pct ?? 0)
+      : [];
+    const crushedIds = unitHasKeyword(unit, 'titanic') ? stepped.buildingIds : new Set<string>();
+
     clearUnitFromMap(this.state, unit);
     unit.supply -= walk.cost;
     unit.position = { ...(walk.steps[walk.steps.length - 1] ?? oldPosition) };
     placeUnitOnMap(this.state, unit);
     unit.hasMoved = true;
     if (walk.ambushedAt) unit.hasActed = true;
+
+    for (const id of killed) this.removeUnit(id);
+    // Once per move for each building, whoever owns it
+    for (const buildingId of crushedIds) {
+      this.crushBuilding(unit, buildingId, definition.crush_damage ?? 0);
+    }
 
     // Update vision after moving
     updateVision(this.state);
@@ -882,6 +892,11 @@ class GameEngine {
     // Clear move preview
     this.state.movePreview = null;
 
+    if (killed.length > 0 || crushedIds.size > 0) {
+      this.checkWinCondition();
+      if (this.state.winner) return;
+    }
+
     if (walk.ambushedAt) {
       eventBus.emit('AMBUSHED', { unitId, position: walk.ambushedAt });
       this.setPhase('UNIT_SPENT');
@@ -890,74 +905,43 @@ class GameEngine {
     }
   }
 
-  /**
-   * Finish a titanic (2x2) unit's move along the walked positions.
-   * Titanic units stride over other units (no ambush stop) and trample
-   * enemy ground units they step over.
-   */
-  private executeFootprintMove(unit: Unit, walk: WalkResult): void {
-    if (!this.state) return;
-    const definition = unitRegistry.get(unit.definitionId);
-    if (!definition) return;
-
+  /** The other units and the buildings on the tiles a unit enters along its steps */
+  private getSteppedOn(unit: Unit, steps: Position[]): { unitIds: Set<string>; buildingIds: Set<string> } {
+    const unitIds = new Set<string>();
+    const buildingIds = new Set<string>();
     const size = getUnitSize(unit);
-    const oldPosition = { ...unit.position };
-
-    // Units and buildings under the tiles entered along the way
-    const trampled = new Set<string>();
-    const crushedIds = new Set<string>();
-    let prev = oldPosition;
-    for (const step of walk.steps) {
-      const before = new Set(getFootprintTiles(prev, size).map(positionKey));
-      for (const t of getFootprintTiles(step, size)) {
-        if (before.has(positionKey(t))) continue;
-        const content = this.state.map[t.y][t.x].content;
-        if (content.type === 'unit' && content.unitId !== unit.instanceId) trampled.add(content.unitId);
-        const building = buildingAtTile(this.state, t.x, t.y);
-        if (building) crushedIds.add(building.id);
+    let prev = unit.position;
+    for (const step of steps) {
+      for (const t of getEnteredTiles(prev, step, size)) {
+        const content = this.state!.map[t.y][t.x].content;
+        if (content.type === 'unit' && content.unitId !== unit.instanceId) unitIds.add(content.unitId);
+        const building = buildingAtTile(this.state!, t.x, t.y);
+        if (building) buildingIds.add(building.id);
       }
       prev = step;
     }
+    return { unitIds, buildingIds };
+  }
 
-    // Trample enemy ground units stepped over on the way to the landing spot
-    const pct = definition.trample_damage_pct ?? 0;
+  /**
+   * Damage the enemy ground units a striding unit stepped over. Returns the
+   * ones that died, for the caller to remove.
+   */
+  private trampleUnits(unit: Unit, victimIds: Set<string>, pct: number): string[] {
     const killed: string[] = [];
-    if (pct > 0) {
-      for (const victimId of trampled) {
-        const victim = this.state.units.get(victimId);
-        if (!victim || victim.owner === unit.owner) continue;
-        const victimDef = unitRegistry.get(victim.definitionId);
-        if (!victimDef || victimDef.category === 'aircraft') continue; // can't step on fliers
-        const damage = Math.max(1, Math.round(victim.maxHp * pct / 100));
-        victim.currentHp = Math.max(0, victim.currentHp - damage);
-        const destroyed = victim.currentHp === 0;
-        eventBus.emit('UNIT_TRAMPLED', { unitId: unit.instanceId, victimId, damage, destroyed });
-        if (destroyed) killed.push(victimId);
-      }
+    if (pct <= 0) return killed;
+    for (const victimId of victimIds) {
+      const victim = this.state!.units.get(victimId);
+      if (!victim || victim.owner === unit.owner) continue;
+      const victimDef = unitRegistry.get(victim.definitionId);
+      if (!victimDef || victimDef.category === 'aircraft') continue; // can't step on fliers
+      const damage = Math.max(1, Math.round(victim.maxHp * pct / 100));
+      victim.currentHp = Math.max(0, victim.currentHp - damage);
+      const destroyed = victim.currentHp === 0;
+      eventBus.emit('UNIT_TRAMPLED', { unitId: unit.instanceId, victimId, damage, destroyed });
+      if (destroyed) killed.push(victimId);
     }
-
-    clearUnitFromMap(this.state, unit);
-    unit.supply -= walk.cost;
-    unit.position = { ...(walk.steps[walk.steps.length - 1] ?? oldPosition) };
-    placeUnitOnMap(this.state, unit);
-    unit.hasMoved = true;
-
-    for (const id of killed) this.removeUnit(id);
-
-    // Crash through buildings: every building stepped onto (once per move, any owner)
-    for (const buildingId of crushedIds) {
-      this.crushBuilding(unit, buildingId, definition.crush_damage ?? 0);
-    }
-
-    updateVision(this.state);
-    eventBus.emit('UNIT_MOVED', { unitId: unit.instanceId, from: oldPosition, to: unit.position });
-    this.state.movePreview = null;
-
-    if (killed.length > 0 || crushedIds.size > 0) {
-      this.checkWinCondition();
-      if (this.state.winner) return;
-    }
-    this.setPhase('UNIT_MOVED');
+    return killed;
   }
 
   /**

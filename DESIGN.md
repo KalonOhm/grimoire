@@ -204,29 +204,29 @@ Agreed in planning. Done so far: the `grid.ts` extraction and its unit tests (Ro
 
 ### Unit Size Classes
 
-Today `titanic` is one word doing three jobs: category (blocking), movement type (terrain costs) and footprint (2x2). It is split into separate fields:
+`titanic` used to be one word doing three jobs: category (blocking), movement type (terrain costs) and footprint (2x2). It is now split into separate fields (done, except that `flower` and the hex shape of `trihex` aren't built yet; on square maps `trihex` is a 2x2 block):
 
 | Field | Values | Controls |
 |---|---|---|
 | `footprint` | `single` / `trihex` / `flower` | Shape, stepping, hexes occupied |
-| `movement.type` | existing types; `titanic` → `titanic_walker` | Terrain costs |
+| `movement.type` | foot, tread, `titanic_walker`, ... | Terrain costs |
 | `category` | infantry / mounted / vehicle / monster / aircraft | Base blocking rules |
 | `keywords` | e.g. `titanic`, `strides` | Rules that currently hang off "titanic" |
 
 - **`titanic` keyword**: can't hide in forest/ruins, fully revealed if any covered hex is visible, crushes buildings, infantry/mounted/jump/hover pass through it.
 - **`strides` keyword** (walkers only): steps over units and tramples them.
-- **Tri-hex**: the 3 hexes around a shared vertex. Moves vertex to vertex (the hex version of today's centre-vertex movement). Each step enters 1 new hex. Vertex steps are short, so tri-hex units use their own movement-point scale.
+- **Tri-hex**: the 3 hexes around a shared vertex. Moves vertex to vertex (the hex version of today's centre-vertex movement). Each step leaves 1 hex, enters 1 and keeps 2, so the triangle flips between point-down and point-up. A step is only about half a hex, and movement points are deliberately not raised to make up for it: these units should feel chunky.
 - **Flower**: centre hex plus its ring of 6. Moves by the centre hex. Each step enters 3 new hexes and costs the worst of them. Needs larger maps.
 - Range (nearest covered hex), terrain defence (worst covered hex) and fog reveal (any covered hex) already work for any shape that is a list of hexes.
 
 | Example unit | Footprint | Movement | Keywords |
 |---|---|---|---|
-| Knight Armiger | single | `mech` | - |
+| Strider (light walker) | single | `mech` | - |
 | Knight Questoris / Gallant | trihex | `titanic_walker` | titanic, strides |
-| Baneblade | trihex | `tread` | titanic |
-| Warlord-class Titan | flower | `titanic_walker` | titanic, strides |
+| Bastion (super-heavy tank) | trihex | `tread` | titanic |
+| Colossus (largest walker) | flower | `titanic_walker` | titanic, strides |
 
-Open question: how a 3-hex non-strider (Baneblade) gets past units. Suggested starting point: it can't enter enemy-held hexes, and friendly infantry can pass through it.
+A titanic unit that doesn't stride (Bastion) follows the normal vehicle blocking rules: it can't enter enemy-held hexes or pass friendly vehicles, but it and friendly infantry pass each other. It still crushes buildings, and hidden enemies can ambush it.
 
 ### Movement
 

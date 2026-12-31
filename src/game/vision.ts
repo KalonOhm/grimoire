@@ -1,6 +1,6 @@
 import { GameState, Unit } from './types';
-import { unitRegistry } from './registry';
-import { getUnitSize, getUnitTiles, unitDistance } from './footprint';
+import { unitHasKeyword, unitRegistry } from './registry';
+import { getUnitTiles, unitDistance } from './footprint';
 import { positionKey, positionsInRange } from './grid';
 
 export function updateVision(state: GameState): void {
@@ -38,7 +38,7 @@ export function updateVision(state: GameState): void {
         }
       }
 
-      // Titanic units see from every tile they cover
+      // Units see from every tile they cover
       for (const origin of getUnitTiles(unit)) {
         for (const pos of positionsInRange(origin, vision, grid)) {
           state.visibleTiles.add(positionKey(pos));
@@ -50,7 +50,7 @@ export function updateVision(state: GameState): void {
   // A titanic enemy can't be half-seen: if any of its tiles is in view,
   // reveal the whole footprint
   for (const unit of state.units.values()) {
-    if (unit.owner === activePlayer || getUnitSize(unit) === 1) continue;
+    if (unit.owner === activePlayer || !unitHasKeyword(unit, 'titanic')) continue;
     const tiles = getUnitTiles(unit);
     if (tiles.some(t => state.visibleTiles.has(positionKey(t)))) {
       for (const t of tiles) state.visibleTiles.add(positionKey(t));
@@ -63,7 +63,7 @@ export function isUnitVisible(unit: Unit, state: GameState): boolean {
   if (unit.owner === state.activePlayer) return true;
 
   // Titanic units: visible if any covered tile is visible, and too big to hide in cover
-  if (getUnitSize(unit) > 1) {
+  if (unitHasKeyword(unit, 'titanic')) {
     return getUnitTiles(unit).some(t => state.visibleTiles.has(positionKey(t)));
   }
 

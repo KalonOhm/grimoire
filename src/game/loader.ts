@@ -1,6 +1,6 @@
 import { UnitDefinition, TerrainType, MapData } from './types';
 import { unitRegistry, terrainRegistry, mapRegistry, validateUnitDefinition } from './registry';
-import { getFootprintTiles } from './footprint';
+import { footprintSize, getFootprintTiles } from './footprint';
 import { inBounds, positionKey } from './grid';
 
 interface LoadResult {
@@ -110,8 +110,8 @@ function validateMap(mapData: MapData, source: string): string[] {
     if (!definition) {
       errors.push(`${label}: unknown unit "${unitPlacement.definitionId}"`);
     }
-    // Titanic units cover a 2x2 block with position as its top-left tile
-    const size = definition?.footprint ?? 1;
+    // Trihex units cover a 2x2 block on square maps, with position as its top-left tile
+    const size = footprintSize(definition?.footprint);
     // A 2x2 block has no sensible shape on hexes (Roadmap Phase 5 adds one)
     if (size > 1 && gridType === 'hex') {
       errors.push(`${label}: ${unitPlacement.definitionId} can't be used on a hex map yet`);

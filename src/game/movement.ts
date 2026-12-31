@@ -1,6 +1,6 @@
-import { Position, Unit, UnitDefinition, MovementType, UnitCategory, GameState } from './types';
-import { terrainRegistry, unitRegistry } from './registry';
-import { getUnitSize, getUnitTiles, getFootprintTiles, footprintInBounds, buildingAtTile } from './footprint';
+import { Position, Unit, UnitDefinition, MovementType, GameState } from './types';
+import { terrainRegistry, unitHasKeyword, unitRegistry } from './registry';
+import { getUnitSize, getUnitTiles, getFootprintTiles, getEnteredTiles, footprintInBounds, buildingAtTile } from './footprint';
 import { isUnitVisible } from './vision';
 import { neighbors, pathHeuristic, positionKey } from './grid';
 
@@ -32,7 +32,13 @@ export function getEffectiveMovePoints(unit: Unit, definition: UnitDefinition): 
   return Math.max(0, Math.min(points, unit.supply));
 }
 
-function canPassThrough(moverCategory: UnitCategory, moverMoveType: MovementType, targetCategory: UnitCategory, isFriendly: boolean): boolean {
+function canPassThrough(mover: UnitDefinition, target: UnitDefinition, isFriendly: boolean): boolean {
+  // Striding units step over anything
+  if (mover.keywords?.includes('strides')) return true;
+
+  const { category: moverCategory, movement: { type: moverMoveType } } = mover;
+  const targetCategory = target.category;
+
   // Aircraft only block enemies; anything can pass under/through a friendly aircraft
   if (targetCategory === 'aircraft') {
     return isFriendly;
@@ -42,9 +48,9 @@ function canPassThrough(moverCategory: UnitCategory, moverMoveType: MovementType
     return true;
   }
 
-  // Titanic walkers: smaller, nimbler units slip between their legs (either side);
-  // vehicles and monsters can't get past
-  if (targetCategory === 'titanic') {
+  // Titanic units: smaller, nimbler units slip past them (either side);
+  // vehicles and monsters can't
+  if (target.keywords?.includes('titanic')) {
     return moverCategory === 'infantry' || moverCategory === 'mounted' ||
       moverMoveType === 'hover' || moverMoveType === 'jump';
   }
@@ -91,43 +97,15 @@ export function canEndMoveOn(terrainId: string, moveType: MovementType): boolean
 }
 
 // ============================================================================
-// FOOTPRINT (TITANIC) MOVEMENT
-// ============================================================================
-// Positions are the unit's top-left tile; moving one step shifts the whole 2x2
-// (and its centre vertex) by one tile. Each step enters two new tiles: both must
-// be terrain the unit can cross, and the step costs the more expensive of the two.
-// Titanic units step over other units and crash through buildings. They can
-// stop on buildings, but not where any covered tile holds another unit.
-
-/** Cost of moving a footprint one step, or null if the step is impossible */
-function getFootprintStepCost(
-  from: Position,
-  to: Position,
-  size: number,
-  moveType: MovementType,
-  gameState: GameState
-): number | null {
-  if (!footprintInBounds(to, size, gameState)) return null;
-  const before = new Set(getFootprintTiles(from, size).map(positionKey));
-  let cost = 0;
-  for (const t of getFootprintTiles(to, size)) {
-    if (before.has(positionKey(t))) continue; // only newly entered tiles count
-    // Buildings and units can be stepped over (cost = the terrain underneath);
-    // canLand keeps the unit from stopping on other units
-    const tile = gameState.map[t.y][t.x];
-    const c = getMovementCost(tile.terrainId, moveType);
-    if (c === null) return null;
-    cost = Math.max(cost, c);
-  }
-  return cost;
-}
-
-// ============================================================================
 // MOVE RULES
 // ============================================================================
 // Moves are planned on what the player knows and carried out on the real board.
 // Planning treats enemies hidden in the fog as empty ground, so previews never
 // give them away. The same rules serve both; only the board differs.
+//
+// A step moves the whole footprint to a neighbouring position. Only the tiles it
+// newly enters count: the unit must be able to cross them all, and the step
+// costs the most expensive of them.
 
 type Board = 'known' | 'real';
 
@@ -142,23 +120,30 @@ function getStepCost(
 ): number | null {
   const moveType = definition.movement.type;
   const size = getUnitSize(unit);
-  if (size > 1) return getFootprintStepCost(from, to, size, moveType, gameState);
+  if (!footprintInBounds(to, size, gameState)) return null;
 
-  const { content, terrainId } = gameState.map[to.y][to.x];
-  if (content.type === 'unit' && content.unitId !== unit.instanceId) {
-    const other = gameState.units.get(content.unitId);
-    if (other && (board === 'real' || isUnitVisible(other, gameState))) {
-      const otherCategory = unitRegistry.get(other.definitionId)?.category ?? 'infantry';
-      if (!canPassThrough(definition.category, moveType, otherCategory, other.owner === unit.owner)) {
+  // Only aerial and titanic units cross buildings, including one with a titanic unit standing on it
+  const crossesBuildings = isAerialMoveType(moveType) || unitHasKeyword(unit, 'titanic');
+
+  let cost = 0;
+  for (const t of getEnteredTiles(from, to, size)) {
+    const { content, terrainId } = gameState.map[t.y][t.x];
+    if (content.type === 'unit' && content.unitId !== unit.instanceId) {
+      const other = gameState.units.get(content.unitId);
+      const otherDefinition = other && unitRegistry.get(other.definitionId);
+      if (other && otherDefinition && (board === 'real' || isUnitVisible(other, gameState)) &&
+          !canPassThrough(definition, otherDefinition, other.owner === unit.owner)) {
         return null;
       }
     }
+
+    if (!crossesBuildings && buildingAtTile(gameState, t.x, t.y)) return null;
+
+    const tileCost = getMovementCost(terrainId, moveType);
+    if (tileCost === null) return null;
+    cost = Math.max(cost, tileCost);
   }
-
-  // Only aerial units cross buildings, including one with a titanic unit standing on it
-  if (!isAerialMoveType(moveType) && buildingAtTile(gameState, to.x, to.y)) return null;
-
-  return getMovementCost(terrainId, moveType);
+  return cost;
 }
 
 /**
@@ -175,7 +160,7 @@ function canLand(unit: Unit, definition: UnitDefinition, pos: Position, gameStat
       const other = gameState.units.get(content.unitId);
       if (other && (board === 'real' || isUnitVisible(other, gameState))) return false;
     }
-    if (size === 1 && buildingAtTile(gameState, t.x, t.y)) return false;
+    if (!unitHasKeyword(unit, 'titanic') && buildingAtTile(gameState, t.x, t.y)) return false;
     return canEndMoveOn(terrainId, definition.movement.type);
   });
 }
@@ -183,7 +168,7 @@ function canLand(unit: Unit, definition: UnitDefinition, pos: Position, gameStat
 // ============================================================================
 // PLANNING
 // ============================================================================
-// For titanic units, every position below is an anchor (top-left tile).
+// For units on several tiles, every position below is an anchor (top-left tile).
 
 type MoveSearch = Map<string, { pos: Position; cost: number }>;
 
@@ -402,7 +387,7 @@ export interface WalkResult {
 /**
  * Walk a legal path on the real board. An ambush is a step the unit's own
  * movement rules forbid once hidden enemies count, so flyers are only ambushed
- * by enemy aircraft and Knights never are. A unit that can't stop where its
+ * by enemy aircraft and units that stride never are. A unit that can't stop where its
  * walk ended goes back to the last position on the path where it can.
  */
 export function walkPath(unit: Unit, path: Position[], gameState: GameState): WalkResult {

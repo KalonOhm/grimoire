@@ -1,4 +1,4 @@
-import { UnitDefinition, TerrainType, MapData, ArmorClass } from './types';
+import { UnitDefinition, TerrainType, MapData, ArmorClass, Footprint, Unit, UnitCategory, UnitKeyword } from './types';
 
 class Registry<T extends { id: string }> {
   private items: Map<string, T> = new Map();
@@ -29,6 +29,15 @@ export const terrainRegistry = new Registry<TerrainType>();
 export const mapRegistry = new Registry<MapData>();
 export const armorClassRegistry = new Registry<{ id: ArmorClass; name: string }>();
 
+/** Whether a unit has a keyword, e.g. 'titanic' */
+export function unitHasKeyword(unit: Unit, keyword: UnitKeyword): boolean {
+  return unitRegistry.get(unit.definitionId)?.keywords?.includes(keyword) ?? false;
+}
+
+const UNIT_CATEGORIES: UnitCategory[] = ['infantry', 'mounted', 'vehicle', 'monster', 'aircraft'];
+const UNIT_KEYWORDS: UnitKeyword[] = ['titanic', 'strides'];
+const FOOTPRINTS: Footprint[] = ['single', 'trihex'];
+
 export const ARMOR_CLASSES: ArmorClass[] = [
   'light_infantry',
   'heavy_infantry',
@@ -56,6 +65,20 @@ export function validateUnitDefinition(def: UnitDefinition): string[] {
   if (!def.armor) errors.push(`Unit ${def.id}: missing armor class`);
   else if (!ARMOR_CLASSES.includes(def.armor)) {
     errors.push(`Unit ${def.id}: unknown armor class "${def.armor}"`);
+  }
+
+  if (!UNIT_CATEGORIES.includes(def.category)) {
+    errors.push(`Unit ${def.id}: unknown category "${def.category}"`);
+  }
+  for (const keyword of def.keywords ?? []) {
+    if (!UNIT_KEYWORDS.includes(keyword)) errors.push(`Unit ${def.id}: unknown keyword "${keyword}"`);
+  }
+  const footprint = def.footprint ?? 'single';
+  if (!FOOTPRINTS.includes(footprint)) {
+    errors.push(`Unit ${def.id}: unknown footprint "${footprint}"`);
+  } else if (footprint !== 'single' && !def.keywords?.includes('titanic')) {
+    // Hiding in cover only works for units on one tile
+    errors.push(`Unit ${def.id}: a ${footprint} unit needs the titanic keyword`);
   }
 
   if (def.roster.model_count < 1) {

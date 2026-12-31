@@ -31,7 +31,7 @@ export type MovementType =
   | 'hover'      // Hovercraft, skimmers, repulsorlift: sustained hover, can sit over deep water
   | 'jump'       // Jump packs: short bursts over obstacles, must land on solid ground/shallows
   | 'mech'       // Walkers (slow, steady, wade shallows and rivers)
-  | 'titanic'    // Titanic walkers (Knights etc.): wade lakes, not abyssal depths
+  | 'titanic_walker' // Titanic walkers (Knights etc.): wade lakes, not abyssal depths
   | 'amphibious' // Amphibious vehicles: drive on land and through water, not abyssal depths
   | 'naval'      // Sea units (future)
   | 'mount';     // Mounted cavalry (future)
@@ -63,9 +63,19 @@ export type ArmorClass =
 // - vehicle: Blocked by vehicles/monsters, cannot enter ruins
 // - monster: Blocked by vehicles/monsters, cannot enter ruins
 // - aircraft: Pass over all except enemy aircraft
-// - titanic: 2x2 walkers (Knights). Step over any unit; infantry, mounted,
-//   jump/hover and aircraft can pass through them; vehicles/monsters cannot.
-export type UnitCategory = 'infantry' | 'mounted' | 'vehicle' | 'monster' | 'aircraft' | 'titanic';
+export type UnitCategory = 'infantry' | 'mounted' | 'vehicle' | 'monster' | 'aircraft';
+
+// Keywords add rules on top of the category
+// - titanic: too big to hide in cover, and revealed whole if any part is seen.
+//   Crosses, stops on and crushes buildings. Infantry, mounted, jump/hover and
+//   aircraft can pass through it; vehicles and monsters can't.
+// - strides: steps over any unit, trampling enemy ground units. Never ambushed.
+export type UnitKeyword = 'titanic' | 'strides';
+
+// The tiles a unit covers (see footprint.ts)
+// - single: one tile
+// - trihex: the 3 hexes around a corner. Square maps use a 2x2 block instead
+export type Footprint = 'single' | 'trihex';
 
 // Combat model determines how damage affects unit effectiveness
 // - 'linear': Effectiveness scales with HP fraction (infantry squads)
@@ -113,7 +123,8 @@ export interface UnitDefinition {
   id: string;                           // Unique ID (e.g., "intercessor_squad")
   name: string;                         // Display name
   faction: string;                       // e.g., "space_marines"
-  category: UnitCategory;               // For organization/rendering hints
+  category: UnitCategory;               // Base rules for who blocks whom
+  keywords?: UnitKeyword[];             // Extra rules, e.g. for titanic units
   cost: number;                         // Resources to purchase
   
   // Roster determines visible models and total HP
@@ -150,10 +161,10 @@ export interface UnitDefinition {
   
   sprite: string;  // Sprite key for rendering
 
-  // Size on the grid: 1 = one tile (default), 2 = a 2x2 titanic unit.
-  // A unit's position is always its top-left tile.
-  footprint?: number;
-  // Titanic units: % of max HP dealt to each enemy ground unit they step over
+  // Shape on the grid (default: single). On square maps a bigger unit's
+  // position is its top-left tile.
+  footprint?: Footprint;
+  // Units that stride: % of max HP dealt to each enemy ground unit they step over
   trample_damage_pct?: number;
   // Titanic units: flat HP dealt to each building they step onto, once per move
   // (any owner, including their own)

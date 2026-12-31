@@ -2,16 +2,22 @@
 // FOOTPRINTS - units that cover more than one tile
 // ============================================================================
 // A footprint is a list of tile offsets from the unit's position (its anchor).
-// A footprint-2 (titanic) unit covers a 2x2 block with the anchor at its
-// top-left. Its "centre vertex" is the corner shared by those four tiles.
+// On square maps a trihex unit covers a 2x2 block (size 2) with the anchor at
+// its top-left. Its "centre vertex" is the corner shared by those four tiles.
+// This file is only about shape: rules for big units hang off their keywords.
 
-import { GameState, Position, Unit, Building } from './types';
-import { unitRegistry } from './registry';
-import { Grid, PixelPoint, distance, inBounds, toPixel } from './grid';
+import { Footprint, GameState, Position, Unit, Building } from './types';
+import { unitHasKeyword, unitRegistry } from './registry';
+import { Grid, PixelPoint, distance, inBounds, positionKey, toPixel } from './grid';
 
-/** Footprint size of a unit (1 for normal units, 2 for titanic) */
+/** Width in tiles of the block a footprint covers on a square map */
+export function footprintSize(footprint: Footprint = 'single'): number {
+  return footprint === 'single' ? 1 : 2;
+}
+
+/** Footprint size of a unit (1 for single-tile units, 2 for a 2x2 block) */
 export function getUnitSize(unit: Unit): number {
-  return unitRegistry.get(unit.definitionId)?.footprint ?? 1;
+  return footprintSize(unitRegistry.get(unit.definitionId)?.footprint);
 }
 
 /** Tile offsets from the anchor for a footprint: a size x size block */
@@ -34,6 +40,12 @@ export function getUnitTiles(unit: Unit): Position[] {
 
 export function unitCovers(unit: Unit, x: number, y: number): boolean {
   return getUnitTiles(unit).some(t => t.x === x && t.y === y);
+}
+
+/** The tiles a footprint newly covers when it moves one step */
+export function getEnteredTiles(from: Position, to: Position, size: number): Position[] {
+  const before = new Set(getFootprintTiles(from, size).map(positionKey));
+  return getFootprintTiles(to, size).filter(t => !before.has(positionKey(t)));
 }
 
 /** Centre of a footprint in pixels (the centre vertex for a 2x2 unit) */
@@ -94,7 +106,7 @@ export function titanOnBuilding(state: GameState, building: Building): Unit | nu
   const content = state.map[building.position.y]?.[building.position.x]?.content;
   if (content?.type !== 'unit') return null;
   const unit = state.units.get(content.unitId);
-  return unit && getUnitSize(unit) > 1 ? unit : null;
+  return unit && unitHasKeyword(unit, 'titanic') ? unit : null;
 }
 
 /**
